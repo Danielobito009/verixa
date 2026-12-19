@@ -90,10 +90,7 @@ export function parseReleaseNoteSections(body: string): AnnouncementSections {
  */
 export function formatAnnouncementBody(note: ReleaseNote): string {
   const sections = parseReleaseNoteSections(note.body);
-  const [major, minor, patch] = note.version
-    .replace(/^v/, "")
-    .split(".")
-    .map(Number);
+  const [major, minor, patch] = note.version.replace(/^v/, "").split(".").map(Number);
 
   // Determine release type for messaging
   const isMajor = patch === 0 && minor === 0;
@@ -170,7 +167,9 @@ export function formatAnnouncementBody(note: ReleaseNote): string {
   lines.push("## 📖 Learn More");
   lines.push("");
   lines.push(`- **[Full Release Notes](${note.releaseUrl})** – Complete changelog`);
-  lines.push("- [CONTRIBUTING.md](https://github.com/Kyvera-Labs/verixa/blob/main/CONTRIBUTING.md) – How to contribute");
+  lines.push(
+    "- [CONTRIBUTING.md](https://github.com/Kyvera-Labs/verixa/blob/main/CONTRIBUTING.md) – How to contribute",
+  );
   lines.push("- [Project Repository](https://github.com/Kyvera-Labs/verixa)");
   lines.push("");
   lines.push("---");
@@ -239,9 +238,10 @@ export async function createDraftAnnouncement(note: ReleaseNote): Promise<string
     const categoriesData = JSON.parse(categoriesOutput);
 
     // Find the Announcements category
-    const announcementsCategory = categoriesData?.data?.repository?.discussionCategories?.nodes?.find(
-      (cat: { name: string }) => cat.name.toLowerCase() === "announcements",
-    );
+    const announcementsCategory =
+      categoriesData?.data?.repository?.discussionCategories?.nodes?.find(
+        (cat: { name: string }) => cat.name.toLowerCase() === "announcements",
+      );
 
     if (!announcementsCategory) {
       throw new Error(
@@ -345,4 +345,3 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     process.exit(1);
   });
 }
-

@@ -63,7 +63,7 @@ These require MAJOR (pre-v1.0: MINOR with notice) or MAJOR (post-v1.0: MAJOR imm
 - Changing the type of an event property in a way that breaks existing event handlers
 - Removing the event entirely
 
-### Examples of *not* breaking changes
+### Examples of _not_ breaking changes
 
 These are MINOR or PATCH and do not require downstream changes:
 
@@ -75,7 +75,7 @@ These are MINOR or PATCH and do not require downstream changes:
 - Adding a new environment variable with a sensible default
 - Adding a new domain event (existing event handlers do not break; new handlers can opt into it)
 - Adding an overload to a method (old call sites still work)
-- Fixing a bug that changes runtime behavior *only if the old behavior was not intentionally relied upon by existing code* (judgment call; document it in the release notes to let consumers decide if they're affected)
+- Fixing a bug that changes runtime behavior _only if the old behavior was not intentionally relied upon by existing code_ (judgment call; document it in the release notes to let consumers decide if they're affected)
 
 ### Cross-package dependencies
 
@@ -199,20 +199,25 @@ Manual entries (maintained by maintainers) supplement the auto-generated release
 ## [1.0.0] - 2026-03-15
 
 ### Added
+
 - Identity: Organization multi-tenancy support (issue #300)
 
 ### Changed
+
 - Sessions: Refresh token rotation now enabled by default (issue #310)
 
 ### Deprecated
+
 - Credentials: `confirmPasswordReset` method (deprecated 12 weeks ago). Use `ConfirmPasswordReset` use case. Closes #420.
 - Authorization: `hasPermission` helper (deprecated 12 weeks ago). Use the `CheckPermission` use case. Closes #425.
 
 ### Removed
+
 - Credentials: `confirmPasswordReset` method (deprecated in v0.9.0).
 - Authorization: `hasPermission` helper (deprecated in v0.9.0).
 
 ### Security
+
 - Audit: Fixed hash-chain verification to close replay vulnerability (CVE-2026-XXXXX, CVSS 8.1). Closes #450.
 ```
 
@@ -265,4 +270,3 @@ No. Verixa is committed to v1.0 and beyond. A package's pre-v1.0 period is inten
 - **Conventional Commits:** See `docs/guides/conventional-commits.md`.
 - **Security:** See `SECURITY.md` for CVE disclosure, vulnerability reporting, and the security contact.
 - **Contributing:** See `CONTRIBUTING.md` for the pull request workflow, complexity labels, and what happens when a breaking change is not properly noticed.
-
