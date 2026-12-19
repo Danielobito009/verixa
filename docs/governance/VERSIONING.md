@@ -265,3 +265,4 @@ No. Verixa is committed to v1.0 and beyond. A package's pre-v1.0 period is inten
 - **Conventional Commits:** See `docs/guides/conventional-commits.md`.
 - **Security:** See `SECURITY.md` for CVE disclosure, vulnerability reporting, and the security contact.
 - **Contributing:** See `CONTRIBUTING.md` for the pull request workflow, complexity labels, and what happens when a breaking change is not properly noticed.
+
