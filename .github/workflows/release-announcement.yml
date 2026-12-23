@@ -1,0 +1,102 @@
+name: Release announcement
+
+# Issue 430 / #491: Draft a GitHub Discussions "Announcements" post from each
+# release's changelog section. Triggered when a tag is pushed by semantic-release,
+# since the semantic-release workflow's GITHUB_TOKEN does not trigger other
+# workflows. A maintainer reviews and publishes the draft from the GitHub UI.
+#
+# Why automation drafts instead of publishing: machine-perfect accuracy still
+# benefits from a human deciding tone and emphasis before it reaches users.
+# This keeps the community-facing communication accountable.
+#
+# Why this is separate from semantic-release.yml: semantic-release runs on
+# workflow_dispatch (manual only), so its GITHUB_TOKEN doesn't trigger the
+# tag-creation side effects. This workflow is tag-triggered and uses a
+# token that can create discussions. It inherits release metadata from the
+# GitHub Release created by semantic-release for the same tag.
+
+on:
+  push:
+    tags:
+      # Same trigger as release.yml: a full semver tag, not `v*`.
+      # Matches tags like v1.0.0, v2.1.3, etc. — prevents false positives
+      # from experiment tags like v2-migration-experiment.
+      - "v[0-9]+.[0-9]+.[0-9]+"
+
+# Runs are not cancelled: a tag is immutable in practice, and two concurrent
+# runs for the same tag would race on the same announcement draft. The group
+# is per-ref so releasing two versions in quick succession does not serialize.
+concurrency:
+  group: release-announcement-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  # Read the GitHub Release content (created by semantic-release).
+  contents: read
+  # Create the discussion draft in Announcements category.
+  discussions: write
+
+jobs:
+  announce:
+    name: Draft community release announcement
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      # Extract the version from the git tag (e.g., v1.0.0 -> 1.0.0).
+      # This is used to fetch the corresponding GitHub Release notes and
+      # draft the announcement with the same version string.
+      - name: Extract version from tag
+        id: version
+        run: |
+          TAG="${{ github.ref_name }}"
+          VERSION="${TAG#v}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      # Fetch the GitHub Release for this tag. The @semantic-release/github
+      # plugin creates this during the semantic-release run, so by the time
+      # this workflow runs, the Release exists with pre-generated notes from
+      # conventionalcommits preset (grouped by type: feat, fix, etc.).
+      - name: Fetch GitHub Release notes
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          # Fetch the release JSON and extract the body (changelog content).
+          RELEASE_JSON=$(gh release view "$TAG" --json body,name,tagName --jq '.body')
+          
+          # Store the release notes for the announcement script.
+          # Uses delimiter to safely handle multi-line content.
+          {
+            echo "notes<<EOF"
+            echo "$RELEASE_JSON"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      # Draft the announcement from the release notes and GitHub Release
+      # metadata. The script formats the notes with tone appropriate to the
+      # release type (major/minor/patch) and creates a discussion draft.
+      - name: Draft announcement
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+          RELEASE_NOTES: ${{ steps.release.outputs.notes }}
+        run: |
+          pnpm tsx scripts/release/draft-announcement.ts \
+            --version="$RELEASE_VERSION" \
+            --notes="$RELEASE_NOTES"
+
