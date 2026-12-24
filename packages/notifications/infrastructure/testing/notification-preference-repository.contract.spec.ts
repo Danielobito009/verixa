@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import {
   InMemoryNotificationPreferenceRepository,
   PrismaNotificationPreferenceRepository,
@@ -45,8 +43,6 @@ notificationPreferenceRepositoryContract(
 
 notificationPreferenceRepositoryContract(
   "PrismaNotificationPreferenceRepository",
-  () =>
-    new PrismaNotificationPreferenceRepository(createFakePrismaPreferenceDelegate(), () =>
-      randomUUID(),
-    ),
+  // No id generator passed, so the contract also covers the default (random UUIDs).
+  () => new PrismaNotificationPreferenceRepository(createFakePrismaPreferenceDelegate()),
 );

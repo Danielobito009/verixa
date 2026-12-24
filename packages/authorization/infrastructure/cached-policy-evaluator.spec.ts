@@ -178,4 +178,65 @@ describe("CachedPolicyEvaluator", () => {
       "cache invalidation failed",
     );
   });
+
+  it("drops one exact request on invalidateRequest and everything on invalidateAll", async () => {
+    const delegate = new CountingEvaluator();
+    const evaluator = new CachedPolicyEvaluator(delegate, new InMemoryCachePort());
+    const other: AuthorizationRequest = { ...REQUEST, action: "documents:write" };
+    await evaluator.authorize(REQUEST);
+    await evaluator.authorize(other);
+    expect(delegate.calls).toBe(2);
+
+    await evaluator.invalidateRequest(REQUEST);
+    await evaluator.authorize(REQUEST);
+    await evaluator.authorize(other);
+    expect(delegate.calls).toBe(3);
+
+    await evaluator.invalidateAll();
+    await evaluator.authorize(REQUEST);
+    await evaluator.authorize(other);
+    expect(delegate.calls).toBe(5);
+  });
+
+  it("surfaces a failed exact-request eviction", async () => {
+    const reported: string[] = [];
+    const evaluator = new CachedPolicyEvaluator(new CountingEvaluator(), new FailingCache(), {
+      onCacheError: (operation) => reported.push(operation),
+    });
+
+    await expect(evaluator.invalidateRequest(REQUEST)).rejects.toThrow("cache delete failed");
+    expect(reported).toEqual(["invalidate"]);
+  });
+
+  it("never caches a fail-closed decision, so recovery is seen at once", async () => {
+    const delegate = new CountingEvaluator({
+      effect: "DENY",
+      source: "fail-closed",
+      reason: "policy store unavailable",
+      matchedPolicyIds: [],
+    });
+    const evaluator = new CachedPolicyEvaluator(delegate, new InMemoryCachePort());
+
+    await evaluator.authorize(REQUEST);
+    await evaluator.authorize(REQUEST);
+
+    expect(delegate.calls).toBe(2);
+  });
+
+  it("bypasses the cache for a request whose attributes cannot be fingerprinted", async () => {
+    const cyclic: Record<string, unknown> = {};
+    cyclic["self"] = cyclic;
+    const request = {
+      ...REQUEST,
+      context: { ...REQUEST.context, environment: cyclic },
+    } as unknown as AuthorizationRequest;
+    const delegate = new CountingEvaluator();
+    const evaluator = new CachedPolicyEvaluator(delegate, new InMemoryCachePort());
+
+    await evaluator.authorize(request);
+    await evaluator.authorize(request);
+    await evaluator.invalidateRequest(request);
+
+    expect(delegate.calls).toBe(2);
+  });
 });

@@ -1,9 +1,10 @@
-import { InMemoryCachePort } from "@verixa/shared-kernel";
+import { InMemoryCachePort, type CachePort } from "@verixa/shared-kernel";
 import { describe, expect, it } from "vitest";
 
 import type { AuthorizationRepository } from "../application/authorization-repository.js";
 import type { RoleAssignment, RoleRecord } from "../domain/authorization.js";
 
+import { canonicalJson } from "./cache/authorization-cache-keys.js";
 import { CachedAuthorizationRepository } from "./cached-authorization-repository.js";
 
 class ToggleAuthorizationRepository implements AuthorizationRepository {
@@ -83,6 +84,40 @@ class ToggleAuthorizationRepository implements AuthorizationRepository {
   }
 }
 
+/** Records the keys and patterns a write evicts. */
+class RecordingCachePort extends InMemoryCachePort {
+  readonly deleted: string[] = [];
+  readonly patterns: string[] = [];
+
+  override del(key: string): Promise<void> {
+    this.deleted.push(key);
+    return super.del(key);
+  }
+
+  override invalidatePattern(pattern: string): Promise<number> {
+    this.patterns.push(pattern);
+    return super.invalidatePattern(pattern);
+  }
+}
+
+/** A cache whose every operation fails, standing in for an unreachable Redis. */
+class FailingCachePort implements CachePort {
+  get(): Promise<never> {
+    return Promise.reject(new Error("cache get failed"));
+  }
+  set(): Promise<never> {
+    return Promise.reject(new Error("cache set failed"));
+  }
+  del(): Promise<never> {
+    return Promise.reject(new Error("cache del failed"));
+  }
+  invalidatePattern(): Promise<never> {
+    return Promise.reject(new Error("cache invalidatePattern failed"));
+  }
+}
+
+const PERMISSION_PATTERN = "cache:authorization:permission:*";
+
 describe("CachedAuthorizationRepository", () => {
   it("caches permission checks and invalidates them synchronously on assignment revocation", async () => {
     const delegate = new ToggleAuthorizationRepository();
@@ -112,5 +147,109 @@ describe("CachedAuthorizationRepository", () => {
 
     const refreshed = await cached.getRole("role_1");
     expect(refreshed?.permissions).toEqual(["documents:read"]);
+  });
+
+  it("evicts the role list and permission decisions on every role write", async () => {
+    const delegate = new ToggleAuthorizationRepository();
+    const cache = new RecordingCachePort();
+    const cached = new CachedAuthorizationRepository(delegate, cache);
+    await cached.listRoles();
+
+    const created = await cached.createRole({
+      name: "editor",
+      description: "Edit",
+      isSystemRole: false,
+    });
+    expect((await cached.listRoles()).map((role) => role.name)).toEqual(["viewer", "editor"]);
+
+    await cached.updateRole(created.id, { description: "Edit documents" });
+    expect((await cached.getRole(created.id))?.description).toBe("Edit documents");
+
+    await cached.grantPermission(created.id, "documents:write");
+    await cached.revokePermission(created.id, "documents:write");
+    expect((await cached.getRole(created.id))?.permissions).toEqual([]);
+
+    await cached.deleteRole(created.id);
+    await expect(cached.getRole(created.id)).resolves.toBeUndefined();
+    expect((await cached.listRoles()).map((role) => role.name)).toEqual(["viewer"]);
+
+    // createRole, updateRole, grant, revoke and deleteRole each clear every permission decision.
+    expect(cache.patterns.filter((pattern) => pattern === PERMISSION_PATTERN)).toHaveLength(5);
+  });
+
+  it("clears permission decisions when a role is assigned, and reads assignments uncached", async () => {
+    const delegate = new ToggleAuthorizationRepository();
+    const cache = new RecordingCachePort();
+    const cached = new CachedAuthorizationRepository(delegate, cache);
+
+    const assignment = await cached.assignRole({
+      userId: "usr_1",
+      roleId: "role_1",
+      organizationId: "org_1",
+      assignedBy: null,
+      expiresAt: null,
+    });
+
+    expect(assignment.id).toBe("assignment_1");
+    expect(cache.patterns).toEqual([PERMISSION_PATTERN]);
+    await expect(cached.listAssignments("usr_1", "org_1")).resolves.toEqual([]);
+  });
+
+  it("evicts cached role records and the permission catalog on invalidateReferenceData", async () => {
+    const delegate = new ToggleAuthorizationRepository();
+    const cache = new RecordingCachePort();
+    const cached = new CachedAuthorizationRepository(delegate, cache);
+
+    await cached.invalidateReferenceData();
+
+    expect(cache.patterns).toEqual(["cache:authorization:role-record:*"]);
+    expect(cache.deleted).toEqual(["cache:authorization:permission-record:all"]);
+  });
+
+  it("answers from the delegate and reports errors when the cache is down", async () => {
+    const delegate = new ToggleAuthorizationRepository();
+    const errors: string[] = [];
+    const cached = new CachedAuthorizationRepository(delegate, new FailingCachePort(), {
+      onCacheError: (operation) => errors.push(operation),
+    });
+
+    await expect(cached.hasPermission("usr_1", null, "roles:read")).resolves.toBe(true);
+    await expect(cached.listPermissions()).resolves.toHaveLength(1);
+
+    expect(errors).toEqual(["get", "set", "get", "set"]);
+  });
+
+  it("fails writes and invalidation when the cache cannot evict, so nothing stays stale", async () => {
+    const delegate = new ToggleAuthorizationRepository();
+    const errors: string[] = [];
+    const cached = new CachedAuthorizationRepository(delegate, new FailingCachePort(), {
+      onCacheError: (operation) => errors.push(operation),
+    });
+
+    await expect(
+      cached.createRole({ name: "editor", description: "Edit", isSystemRole: false }),
+    ).rejects.toThrow("cache del failed");
+    await expect(cached.revokeAssignment("assignment_1")).rejects.toThrow(
+      "cache invalidatePattern failed",
+    );
+    await expect(cached.invalidateReferenceData()).rejects.toThrow(
+      "cache invalidatePattern failed",
+    );
+
+    expect(errors).toEqual(["invalidate", "invalidate", "invalidate"]);
+  });
+});
+
+describe("canonicalJson", () => {
+  it("serialises every value type deterministically, independent of key order", () => {
+    const date = new Date("2026-01-02T03:04:05.000Z");
+
+    expect(canonicalJson(undefined)).toBe("null");
+    expect(canonicalJson(10n)).toBe('"10"');
+    expect(canonicalJson(date)).toBe('"2026-01-02T03:04:05.000Z"');
+    expect(canonicalJson([1, "a", null])).toBe('[1,"a",null]');
+    expect(canonicalJson({ b: 1, a: { d: true, c: undefined } })).toBe('{"a":{"d":true},"b":1}');
+    expect(canonicalJson({ a: 1, b: 2 })).toBe(canonicalJson({ b: 2, a: 1 }));
+    expect(canonicalJson(() => undefined)).toBe("null");
   });
 });
