@@ -104,7 +104,7 @@ describe("GET /.well-known/security.txt", () => {
 
       expect(fields.get("Preferred-Languages")?.[0]).toBe("en");
       expect(fields.get("Policy")?.[0]).toBe(
-        "https://github.com/Kyvera-Labs/verixa/blob/master/SECURITY.md",
+        "https://github.com/Kyvera-Labs/verixa/blob/main/SECURITY.md",
       );
     });
   });
