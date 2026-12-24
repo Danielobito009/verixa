@@ -19,7 +19,7 @@ import type {
 const CONTACT_URL = "https://github.com/Kyvera-Labs/verixa/security/advisories/new";
 
 /** The human-readable policy this document points at. */
-const POLICY_URL = "https://github.com/Kyvera-Labs/verixa/blob/master/SECURITY.md";
+const POLICY_URL = "https://github.com/Kyvera-Labs/verixa/blob/main/SECURITY.md";
 
 /**
  * Whether a `Host` value is a hostname with an optional port. `Canonical` is built from this

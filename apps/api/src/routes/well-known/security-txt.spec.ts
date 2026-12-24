@@ -29,7 +29,7 @@ describe("buildSecurityTxt", () => {
         "Contact: https://github.com/Kyvera-Labs/verixa/security/advisories/new",
         "Expires: 2027-01-01T00:00:00Z",
         "Preferred-Languages: en",
-        "Policy: https://github.com/Kyvera-Labs/verixa/blob/master/SECURITY.md",
+        "Policy: https://github.com/Kyvera-Labs/verixa/blob/main/SECURITY.md",
         "Canonical: https://api.example.com:8443/.well-known/security.txt",
         "",
       ].join("\n"),
