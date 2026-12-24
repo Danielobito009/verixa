@@ -105,4 +105,26 @@ describe("CachedRoleRepository", () => {
     await expect(cached.findByName("viewer")).resolves.toBeUndefined();
     await expect(cached.findAll()).resolves.toEqual([]);
   });
+
+  it("re-reads a role after the explicit invalidateRole and invalidateAll hooks", async () => {
+    const { role, delegate, cached } = await fixture();
+    await cached.findById(role.id);
+    await cached.findByName("viewer");
+
+    await cached.invalidateRole(role.id, "viewer");
+    await cached.findById(role.id);
+    await cached.findByName("viewer");
+    expect(delegate.calls.findById).toBe(2);
+    expect(delegate.calls.findByName).toBe(2);
+
+    await cached.invalidateRole(role.id);
+    await cached.findById(role.id);
+    expect(delegate.calls.findById).toBe(3);
+
+    await cached.invalidateAll();
+    await cached.findById(role.id);
+    await cached.findByName("viewer");
+    expect(delegate.calls.findById).toBe(4);
+    expect(delegate.calls.findByName).toBe(3);
+  });
 });

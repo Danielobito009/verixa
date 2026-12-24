@@ -137,7 +137,8 @@ class PoolStatsTrackingAdapter extends PrismaPg {
       idleCount,
       activeCount: Math.max(0, totalCount - idleCount),
       waitingCount: this.pool.waitingCount,
-      maxCount: this.pool.options.max ?? this.configuredMax,
+      // The pool is built from the same config, so its max is configuredMax.
+      maxCount: this.configuredMax,
     };
   }
 }
@@ -299,10 +300,7 @@ export function createPrismaClient(
       })
     : new prismaRuntime.PrismaClient({ adapter });
   if (slowQuery?.enabled) {
-    const handleQuery = createSlowQueryHandler(slowQuery);
-    client.$on("query", (event) => {
-      handleQuery(event);
-    });
+    client.$on("query", createSlowQueryHandler(slowQuery));
   }
   poolStatsTrackers.set(client, adapter);
   return client;

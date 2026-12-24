@@ -169,6 +169,47 @@ describe("NotificationSender Failure Modes Contract", () => {
     }
   });
 
+  it("maps a gateway 400 to InvalidRecipientError", async () => {
+    const adapter = new HttpNotificationSender({
+      webhookUrl: "https://notify.example.internal/messages",
+      fetchFn: () => Promise.resolve(new Response(null, { status: 400 })),
+    });
+
+    const result = await adapter.send(sampleMessage);
+    expect(Result.isErr(result)).toBe(true);
+    if (Result.isErr(result)) {
+      expect(result.error).toBeInstanceOf(InvalidRecipientError);
+    }
+  });
+
+  it("maps a network failure to NotificationTransportError carrying its message", async () => {
+    const adapter = new HttpNotificationSender({
+      webhookUrl: "https://notify.example.internal/messages",
+      fetchFn: () => Promise.reject(new Error("connect ECONNREFUSED")),
+    });
+
+    const result = await adapter.send(sampleMessage);
+    expect(Result.isErr(result)).toBe(true);
+    if (Result.isErr(result)) {
+      expect(result.error).toBeInstanceOf(NotificationTransportError);
+      expect(result.error.message).toBe("connect ECONNREFUSED");
+    }
+  });
+
+  it("falls back to a generic message when the network failure is not an Error", async () => {
+    const adapter = new HttpNotificationSender({
+      webhookUrl: "https://notify.example.internal/messages",
+      // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- the case under test
+      fetchFn: () => Promise.reject("socket hang up"),
+    });
+
+    const result = await adapter.send(sampleMessage);
+    expect(Result.isErr(result)).toBe(true);
+    if (Result.isErr(result)) {
+      expect(result.error.message).toBe("Network error dispatching notification");
+    }
+  });
+
   it("simulates Noop adapter timeout failure mode", async () => {
     const noopTimeout = new NoopNotificationSender({ simulatedFailure: "timeout" });
     const result = await noopTimeout.send(sampleMessage);
