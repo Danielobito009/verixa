@@ -290,6 +290,15 @@ jobs:
       - name: Rate limiting coverage gate
         run: pnpm --filter @verixa/rate-limiting run test:coverage
 
+      # packages/compliance holds the code behind data export, erasure and
+      # retention enforcement, where an untested branch is a regulatory
+      # failure (data kept past its retention period, an erasure that
+      # silently does nothing), not only a functional one. Same Issue 037
+      # pattern as the contexts above; the floor lives in
+      # packages/compliance/vitest.config.ts (Issue 479).
+      - name: Compliance coverage gate
+        run: pnpm --filter @verixa/compliance run test:coverage
+
   # Verifies the *other* database strategy. The `ci` job above points
   # TEST_DATABASE_URL at a service container, so it never exercises the
   # Testcontainers path in database-harness.ts (Issue 047). This job

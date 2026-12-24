@@ -2,6 +2,8 @@ import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { GetComplianceDashboard } from "@verixa/compliance";
+
 import { buildApp } from "../app.js";
 import type { Container } from "../composition-root.js";
 
@@ -10,6 +12,8 @@ async function main(): Promise<void> {
     identity: {},
     authorization: {},
     audit: {},
+    // Route modules mounted only when their use case exists must be supplied here to be documented.
+    complianceDashboard: new GetComplianceDashboard({}),
   } as unknown as Container;
 
   const app = buildApp({ container });

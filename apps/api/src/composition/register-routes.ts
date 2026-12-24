@@ -16,6 +16,7 @@ import type {
 import type { Container } from "../composition-root.js";
 import { registerAuditRoutes } from "../routes/audit.js";
 import { registerAuthRoutes } from "../routes/auth.js";
+import { registerComplianceAdminDashboardRoutes } from "../routes/compliance/admin-dashboard.js";
 import { registerErasureRoutes } from "../routes/compliance/erasure.js";
 import { registerLogLevelRoutes } from "../routes/log-level.js";
 import { registerNotificationPreferenceRoutes } from "../routes/notification-preferences.js";
@@ -93,6 +94,16 @@ export function registerContextRoutes<TLogger extends FastifyBaseLogger>(
             prefix: "/compliance/erasure",
             plugin: ((scope) => {
               registerErasureRoutes(scope, container);
+            }) as FastifyPluginCallback,
+          },
+        ]),
+    ...(container.complianceDashboard === undefined
+      ? []
+      : [
+          {
+            prefix: "/compliance/admin/dashboard",
+            plugin: ((scope) => {
+              registerComplianceAdminDashboardRoutes(scope, container);
             }) as FastifyPluginCallback,
           },
         ]),

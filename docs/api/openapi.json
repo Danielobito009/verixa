@@ -793,6 +793,252 @@
         }
       }
     },
+    "/compliance/admin/dashboard": {
+      "get": {
+        "operationId": "getComplianceAdminDashboard",
+        "tags": [
+          "System"
+        ],
+        "summary": "GET /compliance/admin/dashboard",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "trendDays",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          }
+        }
+      }
+    },
+    "/compliance/admin/dashboard/consent-withdrawals": {
+      "get": {
+        "operationId": "getComplianceAdminDashboardConsentWithdrawals",
+        "tags": [
+          "System"
+        ],
+        "summary": "GET /compliance/admin/dashboard/consent-withdrawals",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "trendDays",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          }
+        }
+      }
+    },
+    "/compliance/admin/dashboard/erasure-requests": {
+      "get": {
+        "operationId": "getComplianceAdminDashboardErasureRequests",
+        "tags": [
+          "System"
+        ],
+        "summary": "GET /compliance/admin/dashboard/erasure-requests",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "trendDays",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          }
+        }
+      }
+    },
+    "/compliance/admin/dashboard/export-requests": {
+      "get": {
+        "operationId": "getComplianceAdminDashboardExportRequests",
+        "tags": [
+          "System"
+        ],
+        "summary": "GET /compliance/admin/dashboard/export-requests",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "trendDays",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          }
+        }
+      }
+    },
+    "/compliance/admin/dashboard/legal-holds": {
+      "get": {
+        "operationId": "getComplianceAdminDashboardLegalHolds",
+        "tags": [
+          "System"
+        ],
+        "summary": "GET /compliance/admin/dashboard/legal-holds",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "trendDays",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          }
+        }
+      }
+    },
+    "/compliance/admin/dashboard/retention-runs": {
+      "get": {
+        "operationId": "getComplianceAdminDashboardRetentionRuns",
+        "tags": [
+          "System"
+        ],
+        "summary": "GET /compliance/admin/dashboard/retention-runs",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "trendDays",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          }
+        }
+      }
+    },
     "/csp-report": {
       "post": {
         "operationId": "postCspReport",
@@ -1265,6 +1511,22 @@
             "minLength": 1
           }
         }
+      },
+      "ComplianceDashboardQuery": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "trendDays": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 90
+          }
+        },
+        "additionalProperties": false
       },
       "ErrorResponse": {
         "type": "object",

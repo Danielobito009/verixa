@@ -1,5 +1,5 @@
 import type { AuthorizationRepository } from "@verixa/authorization";
-import type { ErasureWorkflowUseCases } from "@verixa/compliance";
+import { GetComplianceDashboard, type ErasureWorkflowUseCases } from "@verixa/compliance";
 import { Result } from "@verixa/shared-kernel";
 import Fastify from "fastify";
 import { describe, expect, it } from "vitest";
@@ -42,6 +42,40 @@ function erasureWorkflow(): ErasureWorkflowUseCases {
 }
 
 describe("registerContextRoutes governance wiring", () => {
+  it("mounts the compliance dashboard only when its use case is supplied", async () => {
+    const wired = {
+      identity: {},
+      audit: { recordEvent: { execute: () => Promise.resolve(undefined) } },
+      authorization: authorizationGranting(["compliance:dashboard:read"]),
+      complianceDashboard: new GetComplianceDashboard({}),
+    } as unknown as Container;
+    const unwired = { ...wired, complianceDashboard: undefined } as unknown as Container;
+
+    const withDashboard = Fastify();
+    registerContextRoutes(withDashboard, wired);
+    await withDashboard.ready();
+    const mounted = await withDashboard.inject({
+      method: "GET",
+      url: "/compliance/admin/dashboard/legal-holds",
+      headers: { "x-user-id": "admin_1" },
+    });
+    expect(mounted.statusCode).toBe(200);
+    expect(mounted.json<Record<string, unknown>>().legalHolds).toEqual({
+      status: "unavailable",
+      reason: "not-configured",
+    });
+
+    const withoutDashboard = Fastify();
+    registerContextRoutes(withoutDashboard, unwired);
+    await withoutDashboard.ready();
+    const absent = await withoutDashboard.inject({
+      method: "GET",
+      url: "/compliance/admin/dashboard",
+      headers: { "x-user-id": "admin_1" },
+    });
+    expect(absent.statusCode).toBe(404);
+  });
+
   it("mounts erasure routes when the workflow is supplied", async () => {
     const container = {
       identity: {},

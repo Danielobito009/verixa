@@ -36,6 +36,21 @@ export type {
   RetentionEnforcementTrigger,
 } from "./domain/retention-enforcement.js";
 
+// Domain: retention policy model
+export {
+  RETENTION_POST_EXPIRY_ACTIONS,
+  RETENTION_TRIGGER_EVENTS,
+  RetentionPolicy,
+  RetentionPolicySet,
+  isRetentionPostExpiryAction,
+  isRetentionTriggerEvent,
+} from "./domain/retention-policy.js";
+export type {
+  RetentionPeriodDays,
+  RetentionPostExpiryAction,
+  RetentionTriggerEvent,
+} from "./domain/retention-policy.js";
+
 // Domain: consent records
 export {
   CONSENT_GRANTED_EVENT,
@@ -140,6 +155,37 @@ export type {
   ErasureRequestSnapshot,
   ErasureWorkflowUseCases,
 } from "./application/erasure-workflow.js";
+
+// Application: compliance admin dashboard read model
+export type {
+  ActiveLegalHoldSource,
+  ActiveLegalHoldSummary,
+  ComplianceDashboardSources,
+  ConsentWithdrawalTrendPoint,
+  ConsentWithdrawalTrendSource,
+  DashboardPage,
+  OpenErasureRequestSource,
+  OpenErasureRequestSummary,
+  OpenExportRequestSource,
+  OpenExportRequestSummary,
+  RetentionRunCounts,
+  RetentionRunHistoryEntry,
+  RetentionRunHistorySource,
+} from "./application/ports/compliance-dashboard.js";
+export {
+  COMPLIANCE_DASHBOARD_PANELS,
+  DEFAULT_CONSENT_TREND_DAYS,
+  DEFAULT_DASHBOARD_LIST_LIMIT,
+  GetComplianceDashboard,
+  MAX_CONSENT_TREND_DAYS,
+  MAX_DASHBOARD_LIST_LIMIT,
+} from "./application/use-cases/get-compliance-dashboard.js";
+export type {
+  ComplianceDashboard,
+  ComplianceDashboardPanelName,
+  DashboardPanel,
+  GetComplianceDashboardQuery,
+} from "./application/use-cases/get-compliance-dashboard.js";
 
 // Application: GDPR export use case
 export { ExportUserData } from "./application/use-cases/export-user-data.js";

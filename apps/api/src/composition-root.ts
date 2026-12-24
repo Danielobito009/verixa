@@ -31,6 +31,7 @@ import {
   type ConsentDependentFeatureCheck,
   type ConsentRecordRepository,
   type ErasureWorkflowUseCases,
+  GetComplianceDashboard,
 } from "@verixa/compliance";
 import { ConfigError, DEFAULT_LOG_LEVELS, loadConfig, type Config } from "@verixa/config";
 import {
@@ -521,6 +522,8 @@ export interface Container {
   readonly governance?: GovernanceUseCases;
   /** Erasure request workflow; absent until the compliance use cases are wired. */
   readonly erasure?: ErasureWorkflowUseCases;
+  /** Read-only compliance admin dashboard; panels without a source report `unavailable`. */
+  readonly complianceDashboard?: GetComplianceDashboard;
   /**
    * Drains any queued audit writes, then releases the database connection.
    * Call on shutdown.
@@ -564,6 +567,8 @@ export interface ContainerOverrides {
   readonly notificationComposition?: NotificationComposition | undefined;
   /** Compliance erasure workflow supplied by its application-layer adapters. */
   readonly erasure?: ErasureWorkflowUseCases | undefined;
+  /** Compliance admin dashboard built from the panel sources the deployment runs. */
+  readonly complianceDashboard?: GetComplianceDashboard | undefined;
   readonly notificationSender?: NotificationSender | undefined;
   /**
    * Consent storage. Defaults to an in-memory store until the consent persistence model lands, so
@@ -938,6 +943,10 @@ export function buildContainer(
       redis === undefined ? undefined : new RedisComplianceCaseRepository(redis),
     ),
     ...(overrides.erasure === undefined ? {} : { erasure: overrides.erasure }),
+    // Always built, so the permission-gated routes exist in every deployment. Panels whose
+    // subsystem has no adapter yet report `unavailable: not-configured` rather than an empty list.
+    // A deployment that runs those subsystems supplies a dashboard built from their sources.
+    complianceDashboard: overrides.complianceDashboard ?? new GetComplianceDashboard({}),
     notifications: {
       worker: notificationComposition?.worker,
       getPreferences: new GetNotificationPreferences(notificationPreferences),
