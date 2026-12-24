@@ -8,6 +8,8 @@ context layout, and highlights the conventions every PR must satisfy.
 Everyone taking part in the project follows the
 [Code of Conduct](CODE_OF_CONDUCT.md). Report conduct problems as it describes,
 and security vulnerabilities as described in [SECURITY.md](SECURITY.md).
+How contributors become maintainers is described in
+[Becoming a maintainer](docs/governance/BECOMING_A_MAINTAINER.md).
 
 ---
 
