@@ -2,21 +2,15 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 import { isSpanContextValid, trace } from "@opentelemetry/api";
 
-/**
- * Immutable per-request context data carried across asynchronous boundaries.
- */
-export interface RequestContextData {
-  readonly correlationId: string;
-  readonly traceId?: string | undefined;
-  readonly actorId?: string | undefined;
-  readonly route?: string | undefined;
-  readonly [key: string]: unknown;
-}
+import type { RequestContextData } from "../domain/request-context.js";
+
+export type { RequestContextData };
 
 /**
- * AsyncLocalStorage instance managing the active per-request context.
+ * Deliberately not exported: callers go through the functions below, so nothing outside this file
+ * depends on `AsyncLocalStorage` or can switch it off for everyone else.
  */
-export const requestContextStorage = new AsyncLocalStorage<RequestContextData>();
+const requestContextStorage = new AsyncLocalStorage<RequestContextData | undefined>();
 
 /**
  * Runs a function within the scope of a given request context.
@@ -24,9 +18,12 @@ export const requestContextStorage = new AsyncLocalStorage<RequestContextData>()
  * All asynchronous operations started within `fn` (microtasks, timer callbacks,
  * database queries, outbound network requests) will inherit this context without
  * needing to thread it through function parameters.
+ *
+ * The context is copied, so `bindRequestContext` in one request cannot alter another that was
+ * started from the same object.
  */
 export function runWithRequestContext<T>(context: RequestContextData, fn: () => T): T {
-  return requestContextStorage.run(context, fn);
+  return requestContextStorage.run({ ...context }, fn);
 }
 
 /**
@@ -95,8 +92,10 @@ export function bindRequestContext(updates: Partial<RequestContextData>): void {
 }
 
 /**
- * Clears the active request context for the current async flow.
+ * Clears the active request context for the current async flow only. Not `AsyncLocalStorage.disable()`,
+ * which is documented as switching off the whole instance: depending on the Node build, that drops
+ * the context of every other request in flight.
  */
 export function clearRequestContext(): void {
-  requestContextStorage.disable();
+  requestContextStorage.enterWith(undefined);
 }

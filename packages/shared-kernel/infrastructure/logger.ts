@@ -1,7 +1,3 @@
-// pino's CJS `export =` interop makes its default export appear to the linter as if it
-// shadowed a named "pino" export that doesn't actually exist at the type level; this is
-// the package's documented import style.
-// eslint-disable-next-line import-x/no-named-as-default
 import pino, { type Logger, type LoggerOptions, type DestinationStream } from "pino";
 
 /**

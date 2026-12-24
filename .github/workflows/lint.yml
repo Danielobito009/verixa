@@ -35,7 +35,7 @@ jobs:
       - name: Setup workspace
         uses: ./.github/actions/setup-workspace
         with:
-          node-version: "22"
+          node-version: "24"
 
       # Register GitHub Actions problem matchers so ESLint and TypeScript
       # diagnostics appear as inline annotations on pull request diffs.
@@ -64,6 +64,8 @@ jobs:
           echo "::add-matcher::/tmp/tsc-matcher.json"
 
       - name: ESLint
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
         run: pnpm lint
 
       - name: Check formatting

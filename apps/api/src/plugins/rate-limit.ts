@@ -9,6 +9,7 @@ import type {
 } from "fastify";
 import type { Redis } from "ioredis";
 
+import { consumeRedisFixedWindow } from "../composition/redis-fixed-window.js";
 import { sendApiError } from "../http/error-response.js";
 
 import { applyRateLimitHeaders } from "./rate-limit-headers.js";
@@ -36,32 +37,18 @@ export class RateLimiterStore {
     const now = Date.now();
 
     if (this.redis) {
-      const redisKey = `ratelimit:${key}`;
-      const multi = this.redis.multi();
-      multi.incr(redisKey);
-      multi.pttl(redisKey);
-      const results = await multi.exec();
+      const redisKey = `ratelimit:http:${key}`;
+      const { count, ttlMs } = await consumeRedisFixedWindow(this.redis, redisKey, windowMs);
+      const resetAt = now + ttlMs;
+      const retryAfterSeconds = Math.max(1, Math.ceil(ttlMs / 1000));
+      const remaining = Math.max(0, limit - count);
 
-      if (results && results[0] && !results[0][0]) {
-        const count = results[0][1] as number;
-        let pttl = results[1] ? (results[1][1] as number) : -1;
-
-        if (count === 1 || pttl < 0) {
-          await this.redis.pexpire(redisKey, windowMs);
-          pttl = windowMs;
-        }
-
-        const resetAt = now + Math.max(0, pttl);
-        const retryAfterSeconds = Math.max(1, Math.ceil(pttl / 1000));
-        const remaining = Math.max(0, limit - count);
-
-        return {
-          allowed: count <= limit,
-          remaining,
-          resetAt,
-          retryAfterSeconds,
-        };
-      }
+      return {
+        allowed: count <= limit,
+        remaining,
+        resetAt,
+        retryAfterSeconds,
+      };
     }
 
     // In-memory fallback
@@ -89,6 +76,29 @@ export class RateLimiterStore {
       retryAfterSeconds,
     };
   }
+}
+
+/**
+ * The route a request counts against: its method and route pattern (`/users/:id`), never the raw
+ * URL, so changing the path parameters or adding a query string cannot open a fresh bucket.
+ * Requests that match no route share one bucket per client.
+ */
+export function routeKey(request: FastifyRequest): string {
+  return `${request.method} ${request.routeOptions?.url ?? "(unmatched)"}`;
+}
+
+/**
+ * Who a request is counted for. Only identities the server established count: a principal set by
+ * an authentication hook that ran earlier, otherwise the client IP (the real client when
+ * `trustProxy` is on behind a load balancer). Client-supplied headers such as `x-user-id` and
+ * `x-api-key` are ignored, because a caller could send a new value with every request to get a
+ * fresh limit each time.
+ */
+export function clientKey(request: FastifyRequest): string {
+  const principalId = request.principal?.userId;
+  return typeof principalId === "string" && principalId.length > 0
+    ? `principal:${principalId}`
+    : `ip:${request.ip}`;
 }
 
 export function registerRateLimit<TLogger extends FastifyBaseLogger = FastifyBaseLogger>(
@@ -119,21 +129,12 @@ export function registerRateLimit<TLogger extends FastifyBaseLogger = FastifyBas
       return;
     }
 
-    // Determine principal key: user id from session/header or API key, falling back to IP
-    const userHeader = request.headers["x-user-id"];
-    const principalId =
-      typeof userHeader === "string" && userHeader.length > 0
-        ? `user:${userHeader}`
-        : request.headers["x-api-key"] && typeof request.headers["x-api-key"] === "string"
-          ? `apikey:${request.headers["x-api-key"]}`
-          : `ip:${request.ip}`;
-
     const routeConfig = request.routeOptions?.config?.rateLimit;
     const max = routeConfig?.max ?? defaultMax;
     const windowMs = routeConfig?.timeWindowMs ?? defaultTimeWindowMs;
     const key = routeConfig?.identifier
       ? routeConfig.identifier(request)
-      : `${request.url}:${principalId}`;
+      : `${routeKey(request)}:${clientKey(request)}`;
 
     const result = await store.consume(key, max, windowMs);
 

@@ -1,0 +1,46 @@
+name: Privacy by Design
+
+# Flags pull requests that add a Prisma field (or model) without a matching entry in the field
+# classification registry (Issue 476 / #548). The reasoning, and what a contributor should do next,
+# is in docs/privacy/privacy-by-design-checklist.md.
+#
+# Why a separate, path-filtered workflow: the check reads two text files and a git ref, so it needs
+# no database or service containers and finishes in seconds. Filtering on the schema and the
+# registry keeps it off the many PRs that cannot add a column.
+
+on:
+  pull_request:
+    paths:
+      - "packages/database/prisma/schema.prisma"
+      - "packages/compliance/infrastructure/classification-registry.ts"
+      - "infra/ci/check-privacy-by-design.ts"
+      - ".github/workflows/privacy-check.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: privacy-check-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  privacy-by-design:
+    name: Unclassified Prisma fields
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The check diffs the schema against the base branch, so it needs that history.
+          fetch-depth: 0
+
+      - name: Setup workspace
+        uses: ./.github/actions/setup-workspace
+        with:
+          node-version: "24"
+
+      - name: Check added fields are classified
+        env:
+          # Passed through the environment, never interpolated into the script, so a crafted
+          # branch name cannot become shell syntax.
+          BASE_REF: origin/${{ github.base_ref }}
+        run: pnpm run check:privacy-by-design --base-ref "$BASE_REF"

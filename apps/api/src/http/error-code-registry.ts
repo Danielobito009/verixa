@@ -21,6 +21,7 @@ export const API_ERROR_CODES = {
   REVIEW_DECISION_NOT_PERMITTED: { status: 403 },
   SYSTEM_ROLE_IMMUTABLE: { status: 403 },
   AUDIT_ACCESS_DENIED: { status: 403 },
+  CONSENT_REQUIRED: { status: 403 },
   AUDIT_QUEUE_FULL: { status: 429 },
   SIGNING_FAILED: { status: 502 },
   ANCHOR_FAILED: { status: 502 },

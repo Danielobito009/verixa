@@ -1,5 +1,7 @@
 import { DomainError, type Result } from "@verixa/shared-kernel";
 
+import type { NotificationCategory } from "../../domain/entities/notification-preference.js";
+
 export interface NotificationMessage {
   readonly id: string;
   /** Destination address, phone number, or webhook URL. */
@@ -7,6 +9,15 @@ export interface NotificationMessage {
   readonly channel: "email" | "sms" | "webhook";
   readonly subject?: string | undefined;
   readonly body: string;
+  /**
+   * What kind of message this is. Consent-gated senders use it to decide whether the message needs
+   * the recipient's consent (for example `marketing`). Optional so existing senders are unaffected.
+   */
+  readonly category?: NotificationCategory | undefined;
+  /** The data subject the message is about; required to check consent for gated categories. */
+  readonly subjectId?: string | undefined;
+  /** Request that caused this notification. Set when it is queued, so it survives the queue. */
+  readonly correlationId?: string | undefined;
 }
 
 export interface DeliveryReceipt {

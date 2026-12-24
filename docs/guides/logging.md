@@ -15,8 +15,11 @@ import { createLogger } from "@verixa/shared-kernel";
 const logger = createLogger({ name: "verixa-api", level: config.LOG_LEVEL });
 
 logger.info("server started");
-logger.info({ userId }, "user registered");
+logger.info({ "actor.id": userId }, "user registered");
 ```
+
+Field names come from a fixed list, and CI fails on any other: see the
+[field reference](observability.md#structured-logging-field-reference).
 
 Request-scoped logging doesn't need any special API — it's the standard pino
 `.child()` method, which Fastify calls internally per request when you pass
@@ -39,12 +42,12 @@ object per line instead:
   "level": 30,
   "time": 1706000000000,
   "name": "verixa-api",
-  "userId": "...",
+  "actor.id": "...",
   "msg": "user logged in"
 }
 ```
 
-That's queryable (`level:50 AND userId:"abc"`), aggregable (count errors per
+That's queryable (`level:50 AND actor.id:"abc"`), aggregable (count errors per
 `name` across services), and machine-parseable without regex archaeology.
 Structured logging is a prerequisite for the observability work in Phase 18
 (metrics, tracing, correlation IDs) — none of that is retrofittable onto
@@ -63,8 +66,9 @@ intended. Unlike a database leak, a log leak often isn't even noticed as a
 
 `createLogger()` pre-configures pino's `redact` option with paths covering
 `password`, `token`, `accessToken`, `refreshToken`, `secret`, `apiKey`, and
-the `Authorization`/`Cookie` headers, at both the top level and one level of
-nesting — so `logger.info({ password: "hunter2" }, "login attempt")` emits
+the `Authorization`/`Cookie` headers (full list in
+[secrets-management.md](../security/secrets-management.md)), at the top level and
+two levels of nesting — so `logger.info({ password: "hunter2" }, "login attempt")` emits
 `{"password":"[REDACTED]", ...}`, never the real value. Redaction applies
 automatically to child loggers too (see `logger.spec.ts`).
 
@@ -73,7 +77,7 @@ Passing a whole request/user object to the logger "because redaction will
 catch it" is still worse practice than logging only the fields you actually
 need — the redact list can't cover a field name nobody thought of. When you
 add a new kind of secret to the codebase, add its field name to
-`DEFAULT_REDACT_PATHS` (or pass `redact` to `createLogger()` for something
+`redaction-paths.ts` (or pass `redact` to `createLogger()` for something
 call-site-specific) in the same change.
 
 ## Configuration

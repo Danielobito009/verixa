@@ -1,4 +1,5 @@
 import { ApiKey } from "@verixa/identity";
+import { bindRequestContext } from "@verixa/observability";
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 
 import { sendApiError } from "../http/error-response.js";
@@ -150,6 +151,7 @@ const apiKeyAuthPlugin: FastifyPluginAsync<ApiKeyAuthPluginOptions> = function a
       permissions: permissionsSet,
     };
 
+    bindRequestContext({ actorId: key.id });
     request.servicePrincipal = principal;
     request.principal = {
       userId: key.id,

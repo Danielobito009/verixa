@@ -8,6 +8,7 @@ export {
   booleanFromEnv,
   corsConfigurationError,
   CORS_WILDCARD_ORIGIN,
+  DEFAULT_LOG_LEVELS,
   DEFAULT_OTEL_SAMPLING_RATES,
   envSchema,
   getSchemaKeys,
@@ -29,6 +30,17 @@ export {
   parseDotenv,
 } from "./secrets-source.js";
 export type { DotenvSecretsSourceOptions, SecretsSource } from "./secrets-source.js";
+export {
+  DEFAULT_LOCAL_DATABASE_URL,
+  DEFAULT_LOCAL_REDIS_URL,
+  isPlaceholderSecret,
+  KNOWN_PLACEHOLDER_VALUES,
+  loadSecrets,
+  redactConfigForLogging,
+  REDACTED_VALUE,
+  SECRET_CONFIG_KEYS,
+} from "./secrets.js";
+export type { ApplicationSecrets, LoadSecretsOptions, PlaceholderCheckOptions } from "./secrets.js";
 
 /** The fully validated, immutable application configuration. */
 export type Config = Readonly<z.infer<typeof envSchema>>;

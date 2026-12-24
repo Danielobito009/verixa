@@ -1,3 +1,4 @@
+import { CORRELATION_ID_HEADER, createCorrelatedFetch } from "@verixa/observability";
 import { Result } from "@verixa/shared-kernel";
 
 import {
@@ -31,7 +32,7 @@ export class HttpNotificationSender implements NotificationSender {
   constructor(config: HttpNotificationSenderConfig = {}) {
     this.webhookUrl = config.webhookUrl ?? "https://notifications.internal/dispatch";
     this.timeoutMs = config.timeoutMs ?? 4000;
-    this.fetchFn = config.fetchFn ?? globalThis.fetch;
+    this.fetchFn = createCorrelatedFetch(config.fetchFn);
   }
 
   async send(message: NotificationMessage): Promise<Result<DeliveryReceipt, NotificationError>> {
@@ -66,6 +67,9 @@ export class HttpNotificationSender implements NotificationSender {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          ...(message.correlationId === undefined
+            ? {}
+            : { [CORRELATION_ID_HEADER]: message.correlationId }),
         },
         body: JSON.stringify({
           id: message.id,

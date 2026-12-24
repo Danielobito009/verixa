@@ -224,7 +224,7 @@ HTTP Request (Inbound headers: X-Request-Id, traceparent, X-Trace-Id)
                        ▼
              [request-context plugin]
   ┌──────────────────────────────────────────────────┐
-  │ 1. Extract/generate correlation ID (UUIDv4)      │
+  │ 1. Validate/generate correlation ID (UUID)       │
   │ 2. Extract/inherit W3C traceparent or OTel span  │
   │ 3. Store in AsyncLocalStorage RequestContext     │
   └────────────────────┬─────────────────────────────┘
@@ -248,6 +248,20 @@ HTTP Request (Inbound headers: X-Request-Id, traceparent, X-Trace-Id)
                                 }}
 ```
 
+### Correlation ID (`X-Request-Id`)
+
+Every response carries an `X-Request-Id`, including ones no route produced: 404s, undecodable URLs, malformed bodies, refused origins, CORS preflights and rate-limited requests. `registerRequestContext` is therefore the first hook `buildApp` registers, since CORS and rate limiting can both answer a request themselves. The exceptions are responses sent without a request to identify: bytes Node's HTTP parser rejects, and the 503 Fastify writes directly once the server has begun closing.
+
+| Inbound `X-Request-Id`           | What happens                                     |
+| -------------------------------- | ------------------------------------------------ |
+| A UUID, any version              | Reused, so a caller can follow its own ID        |
+| Missing                          | A UUID v4 is generated                           |
+| Anything else, or a repeated one | Ignored, and a UUID v4 is generated in its place |
+
+The header comes from whoever sent the request, and its value is copied into log lines, error bodies and requests to other services. Trusted verbatim, it would let a caller write forged fields into logs, send values of any size to downstream systems, or give unrelated requests one shared label.
+
+> **Rejected alternatives:** _escaping or truncating_ a malformed ID leaves an identifier that matches neither what the caller sent nor anything searchable. _Answering 400_ would fail a login over a tracing header. Generating a new ID and returning it in the response costs the caller nothing.
+
 ### Context Propagation via `AsyncLocalStorage`
 
 Rather than threading `requestId` and `traceId` through every use case, entity, and domain service signature, `runWithRequestContext` stores request metadata in Node's native `AsyncLocalStorage`.
@@ -265,6 +279,42 @@ await runWithRequestContext(
 );
 ```
 
+The context has four well-known fields, declared in `packages/observability/domain/request-context.ts`: `correlationId` and `route`, set when the request arrives; `traceId`, when one is known; and `actorId`, added with `bindRequestContext` once the caller is authenticated.
+
+Three rules keep it safe to use anywhere:
+
+- **Outside a request, every getter returns `undefined` and `bindRequestContext` does nothing.** Startup code, scripts and tests share code with request handlers, and a logger that threw because there was no request would be worse than one that logged without an ID.
+- **`runWithRequestContext` copies the object it is given.** Requests are interleaved on one thread, so two of them started from the same object would otherwise overwrite each other's `actorId`, and one user's actions would be logged under another's name.
+- **The `AsyncLocalStorage` instance is private to `request-context.ts`.** Code that could reach it could also call `disable()` or `enterWith()` on it, and nothing outside the file should need to change if the mechanism does.
+
+> **Rejected alternative:** a module-level "current request" variable. It works until the first `await`, when another request replaces it. The interleaving test in `request-context.spec.ts` makes 200 requests write before any of them reads, which is exactly the case such a variable gets wrong.
+
+### Propagation to Outbound Calls and Background Jobs
+
+`AsyncLocalStorage` follows a request through this process and no further. At each point where work leaves it, the ID has to be written into whatever crosses the boundary:
+
+| Boundary                | Mechanism                                                                                    | Carried in                        |
+| ----------------------- | -------------------------------------------------------------------------------------------- | --------------------------------- |
+| Outbound HTTP           | `createCorrelatedFetch` (`packages/observability/infrastructure/http-client-correlation.ts`) | `X-Request-Id` header             |
+| Enqueueing notification | `CorrelatedDeliveryQueue` (`packages/notifications/infrastructure/job-correlation.ts`)       | `correlationId` in the payload    |
+| Worker picking it up    | `runCorrelatedJob` (same file)                                                               | Request context, from the payload |
+
+`HttpNotificationSender`, `HttpCaptchaVerifier` and `HttpGeoIpResolver` wrap whatever `fetch` they are given, so no call site has to remember the header. A new HTTP adapter should do the same in its constructor.
+
+```typescript
+const queue = new CorrelatedDeliveryQueue(brokerQueue);
+await queue.enqueue(message); // payload now has the current request's correlationId
+
+// In the worker, possibly another process, after the request has finished:
+await runCorrelatedJob(job, () => sender.send(job)); // logs and headers carry the same ID
+```
+
+- **Work that no request started gets a new ID**, so a scheduled job's log lines can still be grouped. It is never `undefined`.
+- **An ID already in a payload is kept.** Replaying a dead letter leads back to the request that first sent it, not to the operator who replayed it.
+- **The OpenTelemetry exporter is not wrapped.** It sends batches of spans from many requests, so no single ID would be true of them.
+
+> **Rejected alternatives:** _patching the global `fetch`_ would also add the header to calls made by third-party libraries, where nobody would think to look for it. _Relying on `AsyncLocalStorage` for jobs_ works with an in-memory queue in a test and silently stops working with a real broker, because the context is not part of what gets serialized.
+
 ### Automatic Pino Mixin Injection
 
 `createContextualLogger` configures Pino with a dynamic `mixin` function. Whenever any subsystem calls `logger.info("message")`, the logger inspects `getRequestContext()` and injects:
@@ -272,8 +322,70 @@ await runWithRequestContext(
 - `req.id`: Correlation ID (`requestId`).
 - `trace.id`: OpenTelemetry trace identifier (`traceId`).
 - `actor.id`: Authenticated principal ID if authenticated.
+- `route`: Route pattern being served.
+
+Fastify writes its "incoming request" line before any hook runs, so `RequestContextLogController` supplies the context for that one.
 
 > **Design Decision & Rejected Alternative:** We rejected explicitly passing the logger as a parameter into every domain function or attaching IDs manually at every `logger.info` invocation. Manual attachment is error-prone, violates domain cleanliness, and invariably leads to unlinked log lines during unexpected exceptions.
+
+### Structured Logging Field Reference
+
+`createContextualLogger` adds these to every record written while a request is being served, whichever module writes it. The code that logs passes none of them:
+
+| Field      | Meaning                                                       | Also emitted as |
+| ---------- | ------------------------------------------------------------- | --------------- |
+| `req.id`   | Correlation ID of the request.                                | `correlationId` |
+| `trace.id` | OpenTelemetry trace ID.                                       | `traceId`       |
+| `actor.id` | Authenticated user or API key.                                | `actorId`       |
+| `route`    | Route pattern, such as `/users/:id`; never the requested URL. | —               |
+
+`actor.id` appears once the caller is authenticated, and `trace.id` when a trace is active. `route` is the pattern, not the URL, so one query finds every call to `/users/:id` and nothing from a query string reaches it; a request that matched no route is logged as `:unmatched`. The older spellings are still emitted so that existing queries keep working, but new code and new queries should use the first column.
+
+Everything else a log call passes has to be one of these:
+
+| Field          | Meaning                                                                         |
+| -------------- | ------------------------------------------------------------------------------- |
+| `event.name`   | What happened, as a stable machine-readable name.                               |
+| `err`          | The error, serialized by pino.                                                  |
+| `metadata`     | String details that belong to one event.                                        |
+| `auth.status`  | Outcome of an authentication attempt.                                           |
+| `bypassEvent`  | Why a request was exempt from rate limiting.                                    |
+| `cspReport`    | Summary of a browser's CSP violation report.                                    |
+| `plugin`       | Name of the plugin concerned.                                                   |
+| `hook`         | Plugin hook that was running.                                                   |
+| `signal`       | Process signal received.                                                        |
+| `timeoutMs`    | Time limit that applied, in milliseconds.                                       |
+| `drainDelayMs` | Wait between failing readiness and closing, in milliseconds.                    |
+| `durationMs`   | How long the operation took, in milliseconds.                                   |
+| `sql`          | SQL text of a slow query, with placeholders.                                    |
+| `params`       | Parameters of a slow query, with secrets redacted.                              |
+| `target`       | Database component that reported a slow query.                                  |
+| `type`         | Name of an audit export or anchor funding alert. Other events use `event.name`. |
+| `format`       | File format of an audit export.                                                 |
+| `recordCount`  | Number of entries in an audit export.                                           |
+| `truncated`    | Whether an audit export stopped at its size limit.                              |
+| `context`      | Caller's details about an audit export, as escaped JSON.                        |
+| `kind`         | Reason for an anchor funding alert.                                             |
+| `network`      | Stellar network.                                                                |
+| `publicKey`    | Stellar account.                                                                |
+| `availableXlm` | Spendable balance, in XLM.                                                      |
+| `thresholdXlm` | Balance below which an alert is raised, in XLM.                                 |
+| `message`      | Description of an anchor funding alert.                                         |
+| `observedAt`   | When the balance was read.                                                      |
+
+The names are declared in `packages/observability/domain/log-fields.ts`, and `tests/ci/log-field-taxonomy.spec.ts` reads every log call in `apps/` and `packages/` and fails on any other name. It also fails on fields it cannot read, such as a spread or a variable, because those are how an unlisted name gets in unnoticed:
+
+```typescript
+logger.info({ userId }, "session revoked"); // fails: "userId" is not in the log field taxonomy
+logger.info({ ...details }, "session revoked"); // fails: field name is hidden by a spread
+logger.info({ "event.name": "session.revoked", "actor.id": userId }, "session revoked"); // passes
+```
+
+To log something new, reuse a name if one fits. Otherwise add it, with its meaning, to `log-fields.ts` and to the table above.
+
+One JSON object per line is only half of what makes logs searchable. If the same person is `userId` in one record, `user_id` in another and `actor` in a third, finding what they did takes three queries, and nobody knows there is a fourth.
+
+> **Rejected alternatives:** _dropping unknown fields at runtime_ loses the detail someone was trying to record, and only shows up during an incident. _Restricting the logger's TypeScript type_ does not reach `request.log`, whose type belongs to Fastify, and would not stop a spread.
 
 ---
 
@@ -334,3 +446,46 @@ Cross-cutting infrastructure must be instantiated once at the composition root a
 | **`/metrics`**    | Served only when `METRICS_ENABLED=true`        | Not served                                |
 
 For a step-by-step tutorial on adding observability to a new service following Verixa conventions, see [Tutorial: Adding Observability to a Service](./tutorials/adding-observability-to-a-service.md).
+
+---
+
+## 9. Log Level Operations
+
+`LogLevelPolicy` (`packages/observability/application/log-level-policy.ts`) decides the API logger's level.
+
+| `NODE_ENV`    | Level when `LOG_LEVEL` is unset |
+| :------------ | :------------------------------ |
+| `development` | `debug`                         |
+| `production`  | `info`                          |
+
+An explicit `LOG_LEVEL` always wins. Under `NODE_ENV=test` the API logger is `silent`.
+
+### Raising verbosity during an incident
+
+Set `LOG_LEVEL_OPERATOR_ORGANIZATION_ID`, then give the on-call role in that organization the `observability:log-level` permission. Callers authenticate with an access token.
+
+```bash
+curl -X PUT http://localhost:3000/admin/log-level \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"level":"debug","durationSeconds":600}'
+```
+
+```json
+{
+  "baseLevel": "info",
+  "effectiveLevel": "debug",
+  "override": { "actorId": "usr_123", "expiresAt": "2026-01-01T12:10:00.000Z" }
+}
+```
+
+`GET /admin/log-level` shows the current state and `DELETE /admin/log-level` reverts early. The default duration is 15 minutes and the maximum is one hour. Setting an override, clearing it and letting it expire are each written to the audit log.
+
+### Why it is temporary and restricted
+
+Debug logging costs storage and widens what can be disclosed through logs, so leaving it on permanently was rejected. An override always expires, and it can only add detail: an endpoint that could silence logs would be a way to hide activity. The level applies to the whole process, so tenant administrators are not allowed to change it. Trusting the `x-user-id` and `x-organization-id` headers was rejected for the same reason.
+
+### Limits
+
+- The override lives in one process. With several replicas, a request changes only the replica that serves it, and a restart drops it. A shared store was rejected for now because it adds a Redis dependency to logging.
+- Loggers that are already bound to an in-flight request, and the separate database logger, keep their level.

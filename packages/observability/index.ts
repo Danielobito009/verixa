@@ -40,6 +40,7 @@ export {
   type PrometheusMetricsRecorderOptions,
 } from "./infrastructure/prometheus-metrics-recorder.js";
 
+export { isValidCorrelationId } from "./domain/correlation-id.js";
 export {
   bindRequestContext,
   clearRequestContext,
@@ -47,10 +48,14 @@ export {
   getCorrelationId,
   getRequestContext,
   getTraceId,
-  requestContextStorage,
   runWithRequestContext,
   type RequestContextData,
 } from "./infrastructure/request-context.js";
+export {
+  CORRELATION_ID_HEADER,
+  createCorrelatedFetch,
+  currentOrNewCorrelationId,
+} from "./infrastructure/http-client-correlation.js";
 export {
   DEFAULT_REDACT_PATHS,
   createContextualLogger,
@@ -58,9 +63,27 @@ export {
   type Logger,
 } from "./infrastructure/logger.js";
 export {
+  DEFAULT_OVERRIDE_SECONDS,
+  LogLevelPolicy,
+  MAX_OVERRIDE_SECONDS,
+  type LogLevelOverrideRequest,
+  type LogLevelPolicyOptions,
+  type LogLevelRejection,
+  type LogLevelStatus,
+} from "./application/log-level-policy.js";
+export {
+  LOG_LEVELS,
+  type LogLevel,
+  type LogLevelChange,
+  type LogLevelChangeRecorder,
+  type LogLevelTarget,
+} from "./application/ports/log-level.js";
+export {
   HealthCheckRegistry,
   createPostgresHealthCheck,
   createRedisHealthCheck,
+  poolUtilizationPercent,
+  type DatabasePoolStats,
   type DependencyCheckFn,
   type DependencyCheckRegistration,
   type DependencyCheckResult,

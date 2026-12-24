@@ -1,0 +1,21 @@
+enum Status {
+  ACTIVE
+  CLOSED
+}
+
+model Account {
+  id        String   @id @db.Uuid
+  email     String   @unique
+  status    Status
+  profile   Profile?
+  /// Free-text note.
+  createdAt DateTime @default(now())
+
+  @@index([email])
+}
+
+model Profile {
+  id        String  @id @db.Uuid
+  accountId String  @unique @db.Uuid
+  account   Account @relation(fields: [accountId], references: [id])
+}

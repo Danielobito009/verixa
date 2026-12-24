@@ -1,20 +1,30 @@
 import { randomUUID } from "node:crypto";
+import { STATUS_CODES } from "node:http";
 
-import { getActiveTraceId, runWithRequestContext } from "@verixa/observability";
-import type {
-  FastifyBaseLogger,
-  FastifyInstance,
-  FastifyReply,
-  FastifyRequest,
-  FastifyTypeProvider,
-  FastifyTypeProviderDefault,
-  RawReplyDefaultExpression,
-  RawRequestDefaultExpression,
-  RawServerBase,
-  RawServerDefault,
+import {
+  CORRELATION_ID_HEADER,
+  getActiveTraceId,
+  isValidCorrelationId,
+  runWithRequestContext,
+} from "@verixa/observability";
+import {
+  LogController,
+  type FastifyBaseLogger,
+  type FastifyError,
+  type FastifyInstance,
+  type FastifyReply,
+  type FastifyRequest,
+  type FastifyTypeProvider,
+  type FastifyTypeProviderDefault,
+  type RawReplyDefaultExpression,
+  type RawRequestDefaultExpression,
+  type RawServerBase,
+  type RawServerDefault,
 } from "fastify";
 
-export const REQUEST_ID_HEADER = "x-request-id";
+import { resolveRouteTemplate } from "./http-metrics.js";
+
+export const REQUEST_ID_HEADER = CORRELATION_ID_HEADER;
 export const TRACE_ID_HEADER = "x-trace-id";
 
 declare module "fastify" {
@@ -46,11 +56,14 @@ function parseTraceParent(header: unknown): string | undefined {
 /**
  * Request context, correlation ID, and distributed OpenTelemetry trace ID linkage plugin.
  *
- * 1. Checks for an inbound `X-Request-Id` (or configured header). If valid, preserves it; otherwise generates a UUID v4.
+ * 1. Checks for an inbound `X-Request-Id` (or configured header). Reuses it if it is a UUID; otherwise generates a UUID v4.
  * 2. Extracts or detects the OpenTelemetry trace ID (from active span, traceparent header, or x-trace-id header).
  * 3. Binds correlation ID and trace ID into the AsyncLocalStorage RequestContext foundation.
  * 4. Echoes `X-Request-Id` and `X-Trace-Id` on outgoing response headers.
  * 5. Binds `requestId` and `traceId` to the child logger context so every log line is navigable across pillars.
+ *
+ * Register it before any hook that can answer a request itself (CORS, rate limiting), or those
+ * responses go out without an `X-Request-Id`.
  */
 export function registerRequestContext<
   Server extends RawServerBase = RawServerDefault,
@@ -65,12 +78,15 @@ export function registerRequestContext<
   const headerName = (options.headerName ?? REQUEST_ID_HEADER).toLowerCase();
   const generateId = options.generateId ?? randomUUID;
 
+  // Decided where Fastify assigns `request.id`, so its own log lines and the errors it answers
+  // before any hook runs use the same ID.
+  app.setGenReqId((request) => {
+    const inboundId = request.headers[headerName];
+    return isValidCorrelationId(inboundId) ? inboundId : generateId();
+  });
+
   app.addHook("onRequest", (request: FastifyRequest, reply: FastifyReply, done: () => void) => {
-    const rawInboundId = request.headers[headerName];
-    const requestId =
-      typeof rawInboundId === "string" && rawInboundId.trim().length > 0
-        ? rawInboundId.trim()
-        : generateId();
+    const requestId = request.id;
 
     // Extract traceId from inbound headers or active OpenTelemetry span
     const inboundTraceId =
@@ -82,7 +98,6 @@ export function registerRequestContext<
     const traceId = inboundTraceId || undefined;
 
     // Assign to Fastify request object
-    request.id = requestId;
     request.requestId = requestId;
     if (traceId) {
       request.traceId = traceId;
@@ -97,7 +112,6 @@ export function registerRequestContext<
     // Attach requestId and traceId to child logger context
     if (typeof request.log?.child === "function") {
       request.log = request.log.child({
-        reqId: requestId,
         requestId,
         ...(traceId ? { traceId } : {}),
       });
@@ -108,12 +122,46 @@ export function registerRequestContext<
       {
         correlationId: requestId,
         ...(traceId ? { traceId } : {}),
-        route: request.url,
+        route: resolveRouteTemplate(request),
       },
       () => {
         done();
       },
     );
+  });
+}
+
+/**
+ * Fastify logs "incoming request" before any hook runs, so before the request context exists. This
+ * gives that one line the same correlation ID and route as the rest of the request.
+ */
+export class RequestContextLogController extends LogController {
+  override incomingRequest(request: FastifyRequest, reply: FastifyReply): void {
+    runWithRequestContext(
+      { correlationId: request.id, route: resolveRouteTemplate(request) },
+      () => {
+        super.incomingRequest(request, reply);
+      },
+    );
+  }
+}
+
+/**
+ * Fastify's `frameworkErrors` handler, for requests refused while routing (an undecodable URL, an
+ * over-long path parameter). No hook runs for those, so the correlation ID is added here; the
+ * status and body are Fastify's own.
+ */
+export function replyToFrameworkError(
+  error: FastifyError,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): void {
+  const statusCode = error.statusCode ?? 500;
+  void reply.status(statusCode).header(REQUEST_ID_HEADER, request.id).send({
+    error: STATUS_CODES[statusCode],
+    code: error.code,
+    message: error.message,
+    statusCode,
   });
 }
 

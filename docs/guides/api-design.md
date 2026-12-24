@@ -42,7 +42,7 @@ Every API error uses this shape:
         "body.email": ["must be a valid email"]
       }
     },
-    "requestId": "req-..."
+    "requestId": "7fa98b5a-1b4d-44a3-83f1-4db52a829e1f"
   }
 }
 ```
@@ -140,10 +140,10 @@ Traceability across distributed components, background workers, and structured l
 
 The API implements correlation ID tracking via `apps/api/src/plugins/request-context.ts`:
 
-1. **Inbound Preservation vs Generation**: If an incoming request carries an `X-Request-Id` header (e.g., from an upstream reverse proxy, mobile client, or frontend application), that identifier is preserved without mutation. If missing, the server generates a new UUID v4.
+1. **Inbound Preservation vs Generation**: If an incoming request carries an `X-Request-Id` header holding a UUID (e.g., from an upstream reverse proxy, mobile client, or frontend application), that identifier is preserved without mutation. If it is missing or is anything other than a UUID, the server generates a new UUID v4.
 2. **Context Binding**: The ID is bound to `request.id` and `request.requestId`, and attached to the request's child logger (`request.log`) under `reqId` and `requestId`. Every structured log line emitted during the request lifecycle carries this identifier.
 3. **Response Header & Error Envelopes**: The correlation ID is reflected in the outgoing `X-Request-Id` HTTP response header and mapped directly into the `error.requestId` property of every error response (see `apps/api/src/http/error-response.ts`). This allows clients experiencing failures to report the exact `requestId` for diagnostics without exposing internal stack traces or database errors.
-4. **Outbound Propagation**: When downstream services or third-party webhooks/notifications are dispatched from within a request, `propagateRequestContext(request, headers)` passes the correlation ID forward, preserving distributed trace boundaries until OpenTelemetry distributed tracing spans are introduced.
+4. **Outbound Propagation**: HTTP adapters send the current correlation ID as `X-Request-Id` without the caller passing it, and queued notifications carry it in their payload. See [Propagation to Outbound Calls and Background Jobs](observability.md#propagation-to-outbound-calls-and-background-jobs). `propagateRequestContext(request, headers)` builds the same headers for code that holds the Fastify request.
 
 ## API Versioning and Deprecation Policy
 

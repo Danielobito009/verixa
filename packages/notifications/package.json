@@ -25,10 +25,11 @@
     "lint": "eslint ."
   },
   "dependencies": {
+    "@verixa/observability": "workspace:*",
     "@verixa/shared-kernel": "workspace:*"
   },
   "devDependencies": {
-    "@types/node": "^22.20.7",
+    "@types/node": "^22.20.8",
     "@verixa/testing-kit": "workspace:*",
     "@vitest/coverage-v8": "^5.1.2",
     "typescript": "^6.0.3",

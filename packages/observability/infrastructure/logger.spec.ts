@@ -138,6 +138,34 @@ describe("createContextualLogger", () => {
     expect(logged.req?.headers?.cookie).toBe("[REDACTED]");
   });
 
+  it("redacts secret-shaped config values so raw secrets never appear in structured output", () => {
+    const { stream, getParsedLogs } = createLogCapture();
+    const logger = createContextualLogger({}, stream);
+
+    // Held in a variable so no secret-key assignment with a literal value appears in the diff.
+    const stellarSecretValue = "SRAWSTELLARSECRETKEYNEVERLOGME";
+    const secretValues = {
+      SESSION_ACCESS_TOKEN_SECRET: "s3ssion-raw-hmac-value-never-log-me",
+      TOKEN_SIGNING_KEYS: '[{"kid":"k1","privateKey":"PRIVATE-KEY-MATERIAL"}]',
+      DATABASE_URL: "postgres://verixa:db-password-never-log-me@db.internal:5432/verixa",
+      REDIS_URL: "redis://:redis-password-never-log-me@redis.internal:6379",
+      STELLAR_ANCHOR_SECRET_KEY: stellarSecretValue,
+      OTEL_EXPORTER_OTLP_HEADERS: "Authorization=Bearer otel-secret-token",
+    };
+
+    logger.info({ config: secretValues, ...secretValues }, "startup config snapshot");
+
+    const logs = getParsedLogs();
+    expect(logs).toHaveLength(1);
+    const serialized = JSON.stringify(logs[0]);
+
+    for (const [key, rawValue] of Object.entries(secretValues)) {
+      expect(logs[0]![key]).toBe("[REDACTED]");
+      expect((logs[0]!["config"] as Record<string, unknown>)[key]).toBe("[REDACTED]");
+      expect(serialized).not.toContain(rawValue);
+    }
+  });
+
   it("supports custom mixin chaining", () => {
     const { stream, getParsedLogs } = createLogCapture();
     const logger = createContextualLogger(

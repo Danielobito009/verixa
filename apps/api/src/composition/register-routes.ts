@@ -1,4 +1,7 @@
-import { registerAdminAuthorizationRoutes } from "@verixa/authorization";
+import {
+  registerAdminAuthorizationRoutes,
+  registerAuthorizationRoutes,
+} from "@verixa/authorization";
 import { registerComplianceCaseRoutes } from "@verixa/governance";
 import type { RouteRegistration } from "@verixa/shared-kernel";
 import type {
@@ -13,6 +16,10 @@ import type {
 import type { Container } from "../composition-root.js";
 import { registerAuditRoutes } from "../routes/audit.js";
 import { registerAuthRoutes } from "../routes/auth.js";
+import { registerComplianceAdminDashboardRoutes } from "../routes/compliance/admin-dashboard.js";
+import { registerErasureRoutes } from "../routes/compliance/erasure.js";
+import { registerLogLevelRoutes } from "../routes/log-level.js";
+import { registerNotificationPreferenceRoutes } from "../routes/notification-preferences.js";
 import { registerPolicyRoutes } from "../routes/policy.js";
 import { registerVerificationRoutes } from "../routes/verification.js";
 
@@ -48,6 +55,16 @@ export function registerContextRoutes<TLogger extends FastifyBaseLogger>(
         registerAdminAuthorizationRoutes(scope, container.authorization);
       },
     },
+    ...(container.authorizationRoutes === undefined
+      ? []
+      : [
+          {
+            prefix: "/v1/authorization",
+            plugin: ((scope) => {
+              registerAuthorizationRoutes(scope, container.authorizationRoutes!);
+            }) as FastifyPluginCallback,
+          },
+        ]),
     ...(container.governance === undefined
       ? []
       : [
@@ -61,7 +78,7 @@ export function registerContextRoutes<TLogger extends FastifyBaseLogger>(
     {
       prefix: "/verification",
       plugin: (scope) => {
-        registerVerificationRoutes(scope);
+        registerVerificationRoutes(scope, container);
       },
     },
     {
@@ -70,13 +87,51 @@ export function registerContextRoutes<TLogger extends FastifyBaseLogger>(
         registerAuditRoutes(scope, container);
       },
     },
+    ...(container.erasure === undefined
+      ? []
+      : [
+          {
+            prefix: "/compliance/erasure",
+            plugin: ((scope) => {
+              registerErasureRoutes(scope, container);
+            }) as FastifyPluginCallback,
+          },
+        ]),
+    ...(container.complianceDashboard === undefined
+      ? []
+      : [
+          {
+            prefix: "/compliance/admin/dashboard",
+            plugin: ((scope) => {
+              registerComplianceAdminDashboardRoutes(scope, container);
+            }) as FastifyPluginCallback,
+          },
+        ]),
   ];
+
+  if (container.logLevel !== undefined) {
+    registrations.push({
+      prefix: "/admin",
+      plugin: (scope) => {
+        registerLogLevelRoutes(scope, container);
+      },
+    });
+  }
 
   if (container.governancePolicies !== undefined) {
     registrations.push({
       prefix: "/admin",
       plugin: (scope) => {
         registerPolicyRoutes(scope, container.governancePolicies!);
+      },
+    });
+  }
+
+  if (container.notifications?.getPreferences !== undefined) {
+    registrations.push({
+      prefix: "/me",
+      plugin: (scope) => {
+        registerNotificationPreferenceRoutes(scope, container);
       },
     });
   }

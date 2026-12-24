@@ -1,4 +1,5 @@
 import { ApiKey, InMemoryApiKeyRepository } from "@verixa/identity";
+import { getRequestContext } from "@verixa/observability";
 import { asId, Result } from "@verixa/shared-kernel";
 import Fastify, { type FastifyInstance } from "fastify";
 import supertest from "supertest";
@@ -7,6 +8,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { handleApiError } from "../http/error-response.js";
 
 import { apiKeyAuth } from "./api-key-auth.js";
+import { registerRequestContext } from "./request-context.js";
 
 interface ApiErrorBody {
   error: { code: string; message: string; requestId?: string };
@@ -25,6 +27,7 @@ describe("API Key Authentication Plugin", () => {
     keyRepo = new InMemoryApiKeyRepository();
     app = Fastify();
     app.setErrorHandler(handleApiError);
+    registerRequestContext(app);
 
     await app.register(apiKeyAuth, {
       apiKeyRepository: keyRepo,
@@ -34,6 +37,8 @@ describe("API Key Authentication Plugin", () => {
       servicePrincipal: req.servicePrincipal,
       principal: req.principal,
     }));
+
+    app.get("/v1/actor", () => ({ actorId: getRequestContext()?.actorId }));
 
     app.get("/health", () => ({ status: "ok" }));
 
@@ -50,6 +55,23 @@ describe("API Key Authentication Plugin", () => {
     const res = await supertest(app.server).get("/v1/secure-endpoint");
     expect(res.status).toBe(401);
     expect((res.body as ApiErrorBody).error.code).toBe("AUTHENTICATION_FAILED");
+  });
+
+  it("records the key as the actor in the request context", async () => {
+    const issued = ApiKey.create({
+      name: "ci-service",
+      organizationId: asId<"OrganizationId">("org-1"),
+      scopes: [],
+    });
+    expect(Result.isOk(issued)).toBe(true);
+    if (!Result.isOk(issued)) return;
+    await keyRepo.save(issued.value.apiKey);
+
+    const res = await supertest(app.server)
+      .get("/v1/actor")
+      .set("Authorization", `ApiKey ${issued.value.rawKey}`);
+
+    expect(res.body).toEqual({ actorId: issued.value.apiKey.id });
   });
 
   it("authenticates valid API key via Authorization: ApiKey <key>", async () => {

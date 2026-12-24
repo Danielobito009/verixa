@@ -1,5 +1,6 @@
 import { isIP } from "node:net";
 
+import { createCorrelatedFetch } from "@verixa/observability";
 import { Result } from "@verixa/shared-kernel";
 
 import {
@@ -35,7 +36,7 @@ export class HttpGeoIpResolver implements GeoIpResolver {
     this.baseUrl = config.baseUrl ?? "https://geoip.example.internal/v1";
     this.apiKey = config.apiKey;
     this.timeoutMs = config.timeoutMs ?? 3000;
-    this.fetchFn = config.fetchFn ?? globalThis.fetch;
+    this.fetchFn = createCorrelatedFetch(config.fetchFn);
   }
 
   async resolve(ip: string): Promise<Result<GeoLocation, GeoIpError>> {

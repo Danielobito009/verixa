@@ -12,6 +12,8 @@
     "signing-keys.spec.ts",
     "secrets-source.ts",
     "secrets-source.spec.ts",
-    "secrets-source.contract.spec.ts"
+    "secrets-source.contract.spec.ts",
+    "secrets.ts",
+    "secrets.spec.ts"
   ]
 }

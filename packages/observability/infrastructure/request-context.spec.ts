@@ -80,6 +80,53 @@ describe("RequestContext via AsyncLocalStorage", () => {
     });
   });
 
+  it("keeps what each interleaved request binds to itself", async () => {
+    // Every request starts from the same object, as a caller with a shared default would.
+    const shared = { correlationId: "shared" };
+    const barrier = Array.from({ length: 200 });
+    let arrived = 0;
+    let release: () => void = () => undefined;
+    const allArrived = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    const seen = await Promise.all(
+      barrier.map((_, id) =>
+        runWithRequestContext(shared, async () => {
+          bindRequestContext({ actorId: `actor-${id}` });
+          arrived += 1;
+          if (arrived === barrier.length) release();
+          // No request reads its context until all of them have written theirs.
+          await allArrived;
+          return getRequestContext()?.actorId;
+        }),
+      ),
+    );
+
+    expect(seen).toEqual(barrier.map((_, id) => `actor-${id}`));
+    expect(shared).toEqual({ correlationId: "shared" });
+  });
+
+  it("clears only the calling request, not others in flight", async () => {
+    let cleared: () => void = () => undefined;
+    const afterClear = new Promise<void>((resolve) => {
+      cleared = resolve;
+    });
+
+    const other = runWithRequestContext({ correlationId: "still-running" }, async () => {
+      await afterClear;
+      // Read inside the original async flow, after the other request cleared itself.
+      return getCorrelationId();
+    });
+    runWithRequestContext({ correlationId: "finished" }, () => {
+      clearRequestContext();
+      expect(getRequestContext()).toBeUndefined();
+      cleared();
+    });
+
+    await expect(other).resolves.toBe("still-running");
+  });
+
   it("allows binding additional attributes to existing context", () => {
     runWithRequestContext({ correlationId: "initial-corr" }, () => {
       expect(getCorrelationId()).toBe("initial-corr");

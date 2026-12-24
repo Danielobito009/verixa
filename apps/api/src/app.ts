@@ -23,10 +23,17 @@ import {
   DOCS_CONTENT_SECURITY_POLICY,
   registerBaselineResponseHeaders,
 } from "./plugins/baseline-response-headers.js";
-import { NO_CORS, registerCors, type CorsPolicy } from "./plugins/cors.js";
+import { registerConsentGuard } from "./plugins/consent-guard.js";
+import { registerCors, NO_CORS, type CorsPolicy } from "./plugins/cors.js";
+import { registerCsrfProtection } from "./plugins/csrf.js";
 import { registerHttpMetrics, type HttpMetricsOptions } from "./plugins/http-metrics.js";
+import { registerOpenApi } from "./plugins/openapi.js";
 import { registerRateLimit, type RateLimitPluginOptions } from "./plugins/rate-limit.js";
-import { registerRequestContext } from "./plugins/request-context.js";
+import {
+  RequestContextLogController,
+  registerRequestContext,
+  replyToFrameworkError,
+} from "./plugins/request-context.js";
 import {
   NO_TRANSPORT_SECURITY,
   registerSecurityHeaders,
@@ -136,6 +143,8 @@ export function buildApp(options: BuildAppOptions = {}) {
   const app = Fastify({
     loggerInstance: logger,
     trustProxy: options.trustProxy ?? false,
+    frameworkErrors: replyToFrameworkError,
+    logController: new RequestContextLogController(),
     ajv: {
       customOptions: {
         /**
@@ -147,7 +156,12 @@ export function buildApp(options: BuildAppOptions = {}) {
     },
   });
 
+  // First, because CORS and rate limiting below can answer a request themselves, and those
+  // responses need a correlation ID too.
+  registerRequestContext(app);
+
   registerCors(app, options.cors ?? NO_CORS);
+  registerCsrfProtection(app);
 
   const enableRateLimit =
     options.rateLimit !== undefined
@@ -155,7 +169,14 @@ export function buildApp(options: BuildAppOptions = {}) {
       : process.env["NODE_ENV"] !== "test";
 
   if (enableRateLimit) {
-    const rateLimitOpts = typeof options.rateLimit === "object" ? options.rateLimit : {};
+    const configuredRateLimit = typeof options.rateLimit === "object" ? options.rateLimit : {};
+    const inheritedRedis = options.container?.redis;
+    const rateLimitOpts: RateLimitPluginOptions = {
+      ...configuredRateLimit,
+      ...(configuredRateLimit.redisClient === undefined && inheritedRedis !== undefined
+        ? { redisClient: inheritedRedis }
+        : {}),
+    };
     registerRateLimit(app, rateLimitOpts);
   }
 
@@ -172,15 +193,15 @@ export function buildApp(options: BuildAppOptions = {}) {
   // deliberately not set here.
   registerBaselineResponseHeaders(app);
 
-  // Request context and correlation ID linkage
-  registerRequestContext(app);
-
   // Operational metrics recorder
   const metricsRecorder =
     options.metricsRecorder ??
     options.container?.observability?.metricsRecorder ??
     (isTest ? new NoopMetricsRecorder() : new PrometheusMetricsRecorder());
   registerHttpMetrics(app, { recorder: metricsRecorder });
+
+  // OpenAPI 3.1 route capture and `/openapi.json` endpoint
+  registerOpenApi(app);
 
   // Health-check registry orchestrating liveness (/health/live, /health) and readiness (/health/ready) probes
   const healthCheckRegistry =
@@ -253,6 +274,11 @@ export function buildApp(options: BuildAppOptions = {}) {
     // public prefix. The REST modules share one unprefixed scope so the registered-schema guard
     // covers them but not Mercurius's `/graphql` route.
     const container = options.container;
+    // On the root instance so every route module can use `app.requireConsent(purpose)`.
+    const consentGuard = container.compliance?.consent?.guard;
+    if (consentGuard !== undefined) {
+      registerConsentGuard(app, consentGuard);
+    }
     app.register((rest) => {
       enforceRegisteredRouteSchemas(rest);
       registerContextRoutes(rest, container);

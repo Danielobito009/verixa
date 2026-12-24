@@ -359,7 +359,17 @@ export interface StructuredErrorLogger {
 export function loggingFundingAlerter(logger: StructuredErrorLogger): AnchorFundingAlerter {
   return {
     alert: (alert) => {
-      logger.error({ type: "anchor_funding_alert", ...alert });
+      // Listed rather than spread, so each name is checked against the log field taxonomy.
+      logger.error({
+        type: "anchor_funding_alert",
+        kind: alert.kind,
+        network: alert.network,
+        publicKey: alert.publicKey,
+        availableXlm: alert.availableXlm,
+        thresholdXlm: alert.thresholdXlm,
+        message: alert.message,
+        observedAt: alert.observedAt,
+      });
     },
   };
 }

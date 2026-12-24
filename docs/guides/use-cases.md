@@ -437,3 +437,23 @@ free to claim. That is also why the filter needs a `now`, supplied by the
 caller exactly as `findActiveClaimByReviewer` already required — the two
 statuses are the cycle that makes this non-linear, and the filter has to agree
 with `VerificationRequest.isClaimableAt` rather than re-derive it.
+
+## Consent changes: `RecordConsent` / `WithdrawConsent`
+
+Consent has one controlled entry point per direction, in the same shape as `RecordAuditEvent`:
+validate, append, announce. Both use cases share `commitConsentChange` so grant and withdrawal
+cannot drift apart in ordering or failure handling.
+
+Two decisions are worth knowing before changing them.
+
+**Withdrawal never inspects current state.** It appends a `withdrawn` record whether or not
+anything was granted. The alternative (reject or skip a withdrawal with nothing to withdraw) was
+rejected because it hands a person exercising a right a confusing error, and because the
+read-then-write it needs races with a concurrent grant and could leave consent active.
+
+**The record is authoritative once appended.** A failing event subscriber or dependent-feature
+check is reported through `onError`, not returned. The subject's choice is already stored, and an
+error would invite a retry of something that succeeded. This is the opposite of the usual "fail the
+call" instinct, and it is deliberate for the same reason `RecordAuditEvent` never throws.
+
+See [`docs/privacy/consent.md`](../privacy/consent.md) for the audit integration and enforcement.

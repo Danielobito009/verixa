@@ -1,3 +1,4 @@
+import { createCorrelatedFetch } from "@verixa/observability";
 import { Result } from "@verixa/shared-kernel";
 
 import {
@@ -34,7 +35,7 @@ export class HttpCaptchaVerifier implements CaptchaVerifier {
     this.secretKey = config.secretKey;
     this.verifyUrl = config.verifyUrl ?? "https://api.hcaptcha.com/siteverify";
     this.timeoutMs = config.timeoutMs ?? 5000;
-    this.fetchFn = config.fetchFn ?? globalThis.fetch;
+    this.fetchFn = createCorrelatedFetch(config.fetchFn);
   }
 
   async verify(token: string): Promise<Result<void, CaptchaError>> {

@@ -114,11 +114,14 @@ In Fastify, the `onRequest` hook extracts inbound correlation IDs and W3C `trace
 
 ```typescript
 export function registerRequestContext(app: FastifyInstance): void {
-  app.addHook("onRequest", (request, reply, done) => {
-    // 1. Correlation ID from inbound header or UUIDv4
+  // 1. Correlation ID: the inbound header if it is a UUID, otherwise a new one
+  app.setGenReqId((request) => {
     const inboundId = request.headers["x-request-id"];
-    const requestId =
-      typeof inboundId === "string" && inboundId.trim() ? inboundId.trim() : randomUUID();
+    return isValidCorrelationId(inboundId) ? inboundId : randomUUID();
+  });
+
+  app.addHook("onRequest", (request, reply, done) => {
+    const requestId = request.id;
 
     // 2. OpenTelemetry trace ID (from W3C traceparent, x-trace-id, or active span)
     const traceId =
@@ -126,7 +129,6 @@ export function registerRequestContext(app: FastifyInstance): void {
       parseTraceParent(request.headers["traceparent"]) ||
       getActiveTraceId();
 
-    request.id = requestId;
     request.requestId = requestId;
     if (traceId) request.traceId = traceId;
 
@@ -137,16 +139,18 @@ export function registerRequestContext(app: FastifyInstance): void {
     // 4. Enrich child logger
     if (typeof request.log?.child === "function") {
       request.log = request.log.child({
-        reqId: requestId,
         requestId,
         ...(traceId ? { traceId } : {}),
       });
     }
 
     // 5. Wrap entire request lifecycle in AsyncLocalStorage
-    runWithRequestContext({ correlationId: requestId, traceId, route: request.url }, () => {
-      done();
-    });
+    runWithRequestContext(
+      { correlationId: requestId, traceId, route: resolveRouteTemplate(request) },
+      () => {
+        done();
+      },
+    );
   });
 }
 ```
@@ -160,7 +164,7 @@ When an error occurs, [`apps/api/src/http/error-response.ts`](../../../apps/api/
   "error": {
     "code": "NOT_FOUND",
     "message": "Resource not found",
-    "requestId": "corr-uuid-1234",
+    "requestId": "7fa98b5a-1b4d-44a3-83f1-4db52a829e1f",
     "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
   }
 }
@@ -213,7 +217,7 @@ Any log call—whether inside a domain service, a persistence adapter, or an HTT
   "level": 30,
   "time": 1700000000000,
   "msg": "User password validated successfully",
-  "req": { "id": "corr-uuid-1234" },
+  "req": { "id": "7fa98b5a-1b4d-44a3-83f1-4db52a829e1f" },
   "trace": { "id": "4bf92f3577b34da6a3ce929d0e0e4736" }
 }
 ```

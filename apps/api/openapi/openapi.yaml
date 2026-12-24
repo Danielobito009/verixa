@@ -32,6 +32,221 @@ tags:
   - name: Notifications
     description: Delivery and notification preferences.
 paths:
+  /v1/authorization/permissions:
+    get:
+      tags:
+        - Authorization
+      summary: List registered permissions
+      description: >-
+        Returns the permissions registered in the system catalog. Requires
+        `roles:read`.
+      responses:
+        "200":
+          description: Registered permissions
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AuthorizationPermission"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /v1/authorization/roles/{roleId}/permissions:
+    parameters:
+      - $ref: "#/components/parameters/AuthorizationRoleId"
+    post:
+      tags:
+        - Authorization
+      summary: Assign a permission to a role
+      description: >-
+        Wired to `AssignPermissionToRole`. Rejects unregistered permissions and
+        unauthorized global wildcard grants. Requires `roles:write`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthorizationRolePermissionBody"
+      responses:
+        "200":
+          description: Updated role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthorizationRole"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags:
+        - Authorization
+      summary: Revoke a permission from a role
+      description: >-
+        Wired to `RevokePermissionFromRole`. Rejects mutations on system roles
+        with `SYSTEM_ROLE_IMMUTABLE`. Requires `roles:write`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthorizationRolePermissionBody"
+      responses:
+        "200":
+          description: Updated role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthorizationRole"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/authorization/users/{userId}/roles:
+    parameters:
+      - $ref: "#/components/parameters/AuthorizationUserId"
+    post:
+      tags:
+        - Authorization
+      summary: Assign a role to a user
+      description: >-
+        Wired to `AssignRoleToUser`. Idempotent when an active assignment
+        already exists for the same user, role, and organization. Requires
+        `roles:write`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthorizationAssignRoleBody"
+      responses:
+        "201":
+          description: Role assignment created or existing active assignment returned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthorizationRoleAssignment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/authorization/users/{userId}/roles/{roleId}:
+    parameters:
+      - $ref: "#/components/parameters/AuthorizationUserId"
+      - $ref: "#/components/parameters/AuthorizationRoleId"
+    delete:
+      tags:
+        - Authorization
+      summary: Revoke a role assignment by user, role, and organization
+      description: Wired to `RevokeRoleFromUser`. Requires `roles:write`.
+      parameters:
+        - name: orgId
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        "204":
+          description: Role assignment revoked
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/authorization/assignments/{assignmentId}:
+    parameters:
+      - $ref: "#/components/parameters/AuthorizationAssignmentId"
+    delete:
+      tags:
+        - Authorization
+      summary: Revoke a role assignment by ID
+      description: Wired to `RevokeRoleFromUser`. Requires `roles:write`.
+      responses:
+        "204":
+          description: Role assignment revoked
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/authorization/evaluate:
+    post:
+      tags:
+        - Authorization
+      summary: Preview an RBAC/ABAC authorization decision
+      description: >-
+        Wired to `AuthorizeAction`. Evaluates whether the subject is permitted
+        to perform the action on the resource within the tenant. Requires
+        `roles:read`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthorizationEvaluateBody"
+      responses:
+        "200":
+          description: Authorization decision preview
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthorizationDecision"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /v1/authorization/policies/simulate:
+    post:
+      tags:
+        - Authorization
+      summary: Simulate a policy against attribute fixtures
+      description: >-
+        Wired to `SimulatePolicy`. Compares expected and actual policy effects
+        across caller-supplied fixtures. Requires `roles:read`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthorizationSimulatePolicyBody"
+      responses:
+        "200":
+          description: Policy simulation report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthorizationSimulationReport"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /v1/audit:
     get:
       tags:
@@ -151,6 +366,118 @@ paths:
                 type: string
         "400":
           $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /admin/log-level:
+    get:
+      tags: [Governance]
+      summary: Read the effective log level
+      operationId: getLogLevel
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Current log level state
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [baseLevel, effectiveLevel, override]
+                properties:
+                  baseLevel:
+                    type: string
+                  effectiveLevel:
+                    type: string
+                  override:
+                    type: [object, "null"]
+                    properties:
+                      actorId:
+                        type: string
+                      expiresAt:
+                        type: string
+                        format: date-time
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    put:
+      tags: [Governance]
+      summary: Temporarily raise log verbosity
+      operationId: putLogLevel
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [level]
+              additionalProperties: false
+              properties:
+                level:
+                  type: string
+                  enum: [trace, debug, info, warn, error, fatal, silent]
+                durationSeconds:
+                  type: integer
+                  minimum: 1
+                  maximum: 3600
+      responses:
+        "200":
+          description: Current log level state
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [baseLevel, effectiveLevel, override]
+                properties:
+                  baseLevel:
+                    type: string
+                  effectiveLevel:
+                    type: string
+                  override:
+                    type: [object, "null"]
+                    properties:
+                      actorId:
+                        type: string
+                      expiresAt:
+                        type: string
+                        format: date-time
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+    delete:
+      tags: [Governance]
+      summary: Revert a log level override
+      operationId: deleteLogLevel
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Current log level state
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [baseLevel, effectiveLevel, override]
+                properties:
+                  baseLevel:
+                    type: string
+                  effectiveLevel:
+                    type: string
+                  override:
+                    type: [object, "null"]
+                    properties:
+                      actorId:
+                        type: string
+                      expiresAt:
+                        type: string
+                        format: date-time
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
   /admin/organizations/{orgId}/compliance-cases:
@@ -445,6 +772,116 @@ components:
       name: X-API-Key
       description: Machine credential; never place it in a URL.
   schemas:
+    AuthorizationPermission:
+      type: object
+      required: [key]
+      properties:
+        key: { type: string }
+        description: { type: string }
+    AuthorizationRole:
+      type: object
+      required: [id, name, description, isSystemRole, permissions]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        description: { type: string }
+        isSystemRole: { type: boolean }
+        permissions:
+          type: array
+          items: { type: string }
+    AuthorizationRoleAssignment:
+      type: object
+      required: [id, userId, roleId, orgId, assignedBy, assignedAt, expiresAt]
+      properties:
+        id: { type: string }
+        userId: { type: string }
+        roleId: { type: string }
+        orgId: { type: [string, "null"] }
+        assignedBy: { type: string }
+        assignedAt: { type: string, format: date-time }
+        expiresAt: { type: [string, "null"], format: date-time }
+    AuthorizationRolePermissionBody:
+      type: object
+      additionalProperties: false
+      required: [permission]
+      properties:
+        permission: { type: string, minLength: 1 }
+    AuthorizationAssignRoleBody:
+      type: object
+      additionalProperties: false
+      required: [roleId]
+      properties:
+        roleId: { type: string, minLength: 1 }
+        orgId: { type: [string, "null"], minLength: 1 }
+        expiresAt: { type: string, format: date-time }
+    AuthorizationEvaluateBody:
+      type: object
+      additionalProperties: false
+      required: [subjectId, action, resourceType, resourceId]
+      properties:
+        subjectId: { type: string, minLength: 1 }
+        tenantId: { type: string, minLength: 1 }
+        action: { type: string, minLength: 1 }
+        resourceType: { type: string, minLength: 1 }
+        resourceId: { type: string, minLength: 1 }
+        subjectAttributes: { type: object, additionalProperties: true }
+        resourceAttributes: { type: object, additionalProperties: true }
+        environmentAttributes: { type: object, additionalProperties: true }
+    AuthorizationDecision:
+      type: object
+      required: [granted, reason, matchedPolicyIds, evaluatedAt]
+      properties:
+        granted: { type: boolean }
+        reason: { type: string }
+        matchedPolicyIds:
+          type: array
+          items: { type: string }
+        evaluatedAt: { type: string, format: date-time }
+    AuthorizationSimulatePolicyBody:
+      type: object
+      additionalProperties: false
+      required: [policy, fixtures]
+      properties:
+        policy:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [kind, ref]
+              properties:
+                kind: { const: stored }
+                ref: { type: string, minLength: 1 }
+            - type: object
+              additionalProperties: false
+              required: [kind, label, dsl]
+              properties:
+                kind: { const: draft }
+                label: { type: string, minLength: 1 }
+                dsl: { type: string, minLength: 1 }
+        fixtures:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, expectedEffect, context]
+            properties:
+              name: { type: string }
+              expectedEffect:
+                type: string
+                enum: [PERMIT, DENY, NOT_APPLICABLE]
+              context: { type: object, additionalProperties: true }
+    AuthorizationSimulationReport:
+      type: object
+      required: [policyLabel, results, passed, failed, success]
+      properties:
+        policyLabel: { type: string }
+        results:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        passed: { type: integer }
+        failed: { type: integer }
+        success: { type: boolean }
     ComplianceWorkflowType:
       type: string
       enum: [verification-review, data-subject-request]
@@ -700,6 +1137,27 @@ components:
             - string
             - "null"
   parameters:
+    AuthorizationRoleId:
+      name: roleId
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+    AuthorizationUserId:
+      name: userId
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+    AuthorizationAssignmentId:
+      name: assignmentId
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
     ComplianceOrgId:
       name: orgId
       in: path

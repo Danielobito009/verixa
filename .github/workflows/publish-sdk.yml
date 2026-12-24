@@ -1,0 +1,146 @@
+name: Publish SDK
+
+# Issue 328 — publishes packages/sdk (@verixa/sdk) to npm when an SDK release
+# tag is pushed. The point of doing this in a workflow instead of from a
+# laptop is the gate: `npm publish` run by hand ships whatever happens to be
+# checked out, including a version whose tests nobody ran. Here the publish job
+# cannot start until the verify job has built, typechecked, linted and tested
+# the exact tagged commit with the coverage thresholds on.
+#
+# Tags are `sdk-vX.Y.Z`, not `vX.Y.Z`. The platform already uses `vX.Y.Z`
+# (release.yml, semantic-release) and the SDK versions on its own, so a shared
+# namespace would let one release trigger the other's pipeline. The tag must
+# equal packages/sdk/package.json's version (infra/ci/sdk-release.ts), so the
+# version on npm is always one a person tagged and a reviewer merged. Rejected:
+# having the workflow bump and push the version itself. That needs a token able
+# to push to a protected `main`, which is a bigger grant than anything else in
+# this file, to save one line in a pull request.
+#
+# On pull requests only the dry run happens (verify + `pnpm publish --dry-run`):
+# it proves the package is still publishable (not private, files list right,
+# builds) without any credential, so a change that would break the next
+# release fails in review instead of on release day.
+
+on:
+  push:
+    tags:
+      - "sdk-v[0-9]+.[0-9]+.[0-9]+"
+  pull_request:
+    paths:
+      - "packages/sdk/**"
+      - "infra/ci/sdk-release.ts"
+      - ".github/workflows/publish-sdk.yml"
+
+# Per-ref and never cancelled: two runs for one tag would race to publish the
+# same version, and a cancelled publish can leave the tarball uploaded without
+# its GitHub Release.
+concurrency:
+  group: publish-sdk-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify (tests, coverage, dry-run publish)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history and tags: the changelog is built from the commits
+          # since the previous SDK tag.
+          fetch-depth: 0
+          persist-credentials: false
+
+      # A tag can be pushed from any branch. Releasing from one that never went
+      # through review would publish unreviewed code, so the tagged commit must
+      # already be on main.
+      - name: Require the tagged commit to be on main
+        if: github.event_name == 'push'
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
+      - uses: ./.github/actions/setup-workspace
+        with:
+          build: "false"
+          ignore-scripts: "true"
+
+      - name: Check the tag matches packages/sdk/package.json
+        if: github.event_name == 'push'
+        run: pnpm exec tsx infra/ci/sdk-release.ts check-tag "$GITHUB_REF_NAME"
+
+      - name: Lint
+        run: pnpm --filter @verixa/sdk lint
+
+      - name: Typecheck
+        run: pnpm --filter @verixa/sdk typecheck
+
+      # The SDK's own coverage thresholds (packages/sdk/vitest.config.ts) make
+      # this step fail when coverage drops, which is what blocks the publish.
+      - name: Test with the coverage gate
+        run: pnpm --filter @verixa/sdk test:coverage
+
+      - name: Build
+        run: pnpm --filter @verixa/sdk build
+
+      # No registry contact and no credential: pnpm packs the tarball and
+      # reports what would be published.
+      - name: Dry-run publish
+        working-directory: packages/sdk
+        run: pnpm publish --dry-run --no-git-checks --access public
+
+  publish:
+    name: Publish to npm
+    # Only a tag push publishes, and only after every verify step passed.
+    if: github.event_name == 'push'
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # A GitHub Environment lets maintainers require an approval and scope the
+    # npm token to this job alone, instead of exposing it repository-wide.
+    environment: npm-publish
+    permissions:
+      # Create the GitHub Release.
+      contents: write
+      # Sign the build provenance attestation npm records with the package.
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-workspace
+        with:
+          build: "false"
+          ignore-scripts: "true"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      # Writes the new section into packages/sdk/CHANGELOG.md (shipped in the
+      # tarball) and the same text to a file used as the GitHub Release notes.
+      # Nothing is committed back: the working tree change exists only on this
+      # runner, which keeps the job from needing write access to `main`.
+      - name: Generate the changelog from conventional commits
+        run: pnpm exec tsx infra/ci/sdk-release.ts changelog "$GITHUB_REF_NAME" --notes "$RUNNER_TEMP/sdk-release-notes.md"
+
+      - name: Build
+        run: pnpm --filter @verixa/sdk build
+
+      # --provenance links the package on npm to this workflow run and commit.
+      - name: Publish with provenance
+        working-directory: packages/sdk
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: pnpm publish --no-git-checks --access public --provenance
+
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create "$GITHUB_REF_NAME" --title "@verixa/sdk ${GITHUB_REF_NAME#sdk-v}" --notes-file "$RUNNER_TEMP/sdk-release-notes.md" --verify-tag

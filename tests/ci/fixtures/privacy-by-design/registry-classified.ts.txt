@@ -1,0 +1,13 @@
+const MODEL_DEFINITIONS = [
+  defineModel("Account", "identity", {
+    id: selfReference("restricted"),
+    email: direct("restricted"),
+    status: direct("sensitive"),
+    createdAt: direct("sensitive"),
+    phoneNumber: direct("restricted"),
+  }),
+  defineModel("Profile", "identity", {
+    id: direct("sensitive"),
+    accountId: selfReference("restricted"),
+  }),
+];

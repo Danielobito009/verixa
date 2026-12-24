@@ -44,9 +44,26 @@ export {
 } from "./infrastructure/tenant-context.js";
 export { NoopRateLimiter } from "./infrastructure/adapters/noop-rate-limiter.js";
 export {
+  DEFAULT_CACHE_TTLS_SECONDS,
+  InMemoryCachePort,
+  NoopCachePort,
+  formatCacheKey,
+  isValidCacheKey,
+  type CachePort,
+} from "./application/ports/cache-port.js";
+export { RedisCacheAdapter, type RedisCacheClient } from "./infrastructure/redis-cache.js";
+export {
   RateLimitExceededError,
   type RateLimitKey,
   type RateLimitResult,
   type RateLimiter,
 } from "./application/ports/rate-limiter.js";
 export type { RouteRegistration } from "./interface/route-registration.js";
+export { PluginRegistry } from "./plugins/plugin-registry.js";
+export type {
+  PluginContext,
+  PluginNotificationMessage,
+  PluginNotificationSender,
+  PluginRequestContext,
+  VerixaPlugin,
+} from "./plugins/plugin.js";

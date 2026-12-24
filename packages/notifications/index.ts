@@ -7,6 +7,10 @@ export {
   type NotificationTemplateDefinition,
 } from "./domain/entities/notification-template.js";
 export { TemplateRegistry } from "./domain/services/template-registry.js";
+export type { NotificationTemplateRepository } from "./application/ports/notification-template-repository.js";
+export { InMemoryNotificationTemplateRepository } from "./infrastructure/in-memory-notification-template-repository.js";
+export { CachedNotificationTemplateRepository } from "./infrastructure/cached-template-repository.js";
+export type { CachedTemplateRepositoryOptions } from "./infrastructure/cached-template-repository.js";
 export {
   InMemoryNotificationDispatcher,
   NotificationService,
@@ -50,4 +54,43 @@ export {
   type DeadLetterStore,
 } from "./application/ports/dead-letter-store.js";
 export { InMemoryDeadLetterStore } from "./infrastructure/persistence/dead-letter-store.js";
+export {
+  CorrelatedDeliveryQueue,
+  correlateNotification,
+  runCorrelatedJob,
+  type CorrelatedNotification,
+} from "./infrastructure/job-correlation.js";
 export { ReplayDeadLetterNotification } from "./application/use-cases/replay-dead-letter-notification.js";
+
+export {
+  NOTIFICATION_CATEGORIES,
+  NOTIFICATION_CHANNELS,
+  NON_SUPPRESSIBLE_CATEGORIES,
+  DEFAULT_CATEGORY_PREFERENCES,
+  isNonSuppressibleCategory,
+  type NotificationCategory,
+  type NotificationPreferenceRecord,
+  type UpsertNotificationPreferenceInput,
+} from "./domain/entities/notification-preference.js";
+export type { NotificationPreferenceRepository } from "./application/ports/notification-preference-repository.js";
+export {
+  InMemoryNotificationPreferenceRepository,
+  PrismaNotificationPreferenceRepository,
+  type NotificationPreferenceDelegate,
+} from "./infrastructure/persistence/prisma-notification-preference-repository.js";
+export {
+  GetNotificationPreferences,
+  UpdateNotificationPreferences,
+  type PreferenceUpdateItem,
+} from "./application/use-cases/manage-notification-preferences.js";
+export {
+  EMAIL_VERIFICATION_TEMPLATE,
+  PASSWORD_RESET_TEMPLATE,
+  renderEmailVerificationContent,
+  renderPasswordResetContent,
+} from "./domain/templates/credential-templates.js";
+export {
+  NotificationCredentialNotifier,
+  type CredentialDeliveryPort,
+  type NotificationCredentialNotifierOptions,
+} from "./infrastructure/event-handlers/credentials-notification-subscriber.js";

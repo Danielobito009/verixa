@@ -53,7 +53,7 @@ describe("request context and correlation ID plugin", () => {
 
     await app.ready();
 
-    const inboundId = "custom-client-trace-id-999";
+    const inboundId = "0b6d6c4e-7a0f-4f8e-9f0e-0d6f3f6c9a01";
     const response = await app.inject({
       method: "GET",
       url: "/ping",
@@ -102,7 +102,7 @@ describe("request context and correlation ID plugin", () => {
 
     await app.ready();
 
-    const testId = "trace-err-12345";
+    const testId = "0b6d6c4e-7a0f-4f8e-9f0e-0d6f3f6c9a02";
     const response = await app.inject({
       method: "GET",
       url: "/trigger-error",
@@ -141,7 +141,7 @@ describe("request context and correlation ID plugin", () => {
 
     await app.ready();
 
-    const traceId = "outbound-trace-abc";
+    const traceId = "0b6d6c4e-7a0f-4f8e-9f0e-0d6f3f6c9a03";
     await app.inject({
       method: "GET",
       url: "/outbound",
@@ -181,7 +181,7 @@ describe("request context and correlation ID plugin", () => {
 
     await app.ready();
 
-    const correlationId = "corr-uuid-467";
+    const correlationId = "0b6d6c4e-7a0f-4f8e-9f0e-0d6f3f6c9a04";
     const traceId = "4bf92f3577b34da6a3ce929d0e0e4736";
 
     const response = await app.inject({
