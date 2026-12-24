@@ -1,5 +1,36 @@
-import { describe, it, expect } from "vitest";
-import { parseReleaseNoteSections, formatAnnouncementBody } from "./draft-announcement";
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  formatAnnouncementBody,
+  parseReleaseNoteSections,
+  postAnnouncement,
+} from "../../scripts/release/draft-announcement.js";
+
+const calls = vi.hoisted(() => [] as string[][]);
+
+vi.mock("node:child_process", () => ({
+  execFile: (
+    _file: string,
+    args: string[],
+    _options: unknown,
+    callback: (error: Error | null, result: { stdout: string; stderr: string }) => void,
+  ) => {
+    calls.push(args);
+    const stdout = args.some((arg) => arg.startsWith("query=query"))
+      ? JSON.stringify({
+          data: {
+            repository: {
+              id: "R_1",
+              discussionCategories: { nodes: [{ id: "C_1", name: "Announcements" }] },
+            },
+          },
+        })
+      : JSON.stringify({
+          data: { createDiscussion: { discussion: { url: "https://example.test/d/1" } } },
+        });
+    callback(null, { stdout, stderr: "" });
+  },
+}));
 
 describe("parseReleaseNoteSections", () => {
   it("extracts breaking changes section", () => {
@@ -172,7 +203,7 @@ describe("parseReleaseNoteSections", () => {
 });
 
 describe("formatAnnouncementBody", () => {
-  it("formats major release with celebration tone", () => {
+  it("labels a x.0.0 version as a major release", () => {
     const note = {
       version: "v2.0.0",
       date: "2024-12-19",
@@ -181,12 +212,12 @@ describe("formatAnnouncementBody", () => {
     };
     const announcement = formatAnnouncementBody(note);
 
-    expect(announcement).toContain("🎉 Verixa v2.0.0 – Major Release");
-    expect(announcement).toContain("exciting to announce");
-    expect(announcement).toContain("⚠️ Breaking Changes");
+    expect(announcement).toContain("# Verixa 2.0.0: Major release");
+    expect(announcement).toContain("is a major release");
+    expect(announcement).toContain("## Breaking changes");
   });
 
-  it("formats minor release with features tone", () => {
+  it("labels a x.y.0 version as a feature release", () => {
     const note = {
       version: "v1.3.0",
       date: "2024-12-19",
@@ -195,13 +226,13 @@ describe("formatAnnouncementBody", () => {
     };
     const announcement = formatAnnouncementBody(note);
 
-    expect(announcement).toContain("✨ Verixa v1.3.0 – New Features");
-    expect(announcement).toContain("✨ New Features");
+    expect(announcement).toContain("# Verixa 1.3.0: New features and improvements");
+    expect(announcement).toContain("## New features");
     expect(announcement).toContain("New dashboard");
     expect(announcement).toContain("GraphQL support");
   });
 
-  it("formats patch release with bug fix tone", () => {
+  it("labels a x.y.z version as a bug-fix release", () => {
     const note = {
       version: "v1.2.5",
       date: "2024-12-19",
@@ -210,8 +241,8 @@ describe("formatAnnouncementBody", () => {
     };
     const announcement = formatAnnouncementBody(note);
 
-    expect(announcement).toContain("🔧 Verixa v1.2.5 – Bug Fixes");
-    expect(announcement).toContain("🐛 Bug Fixes");
+    expect(announcement).toContain("# Verixa 1.2.5: Bug fixes");
+    expect(announcement).toContain("## Bug fixes");
     expect(announcement).toContain("Fixed auth bug");
     expect(announcement).toContain("Fixed caching issue");
   });
@@ -225,10 +256,10 @@ describe("formatAnnouncementBody", () => {
     };
     const announcement = formatAnnouncementBody(note);
 
-    expect(announcement).toContain("Learn More");
-    expect(announcement).toContain("Full Release Notes");
+    expect(announcement).toContain("## Learn more");
+    expect(announcement).toContain("Full release notes");
     expect(announcement).toContain("CONTRIBUTING.md");
-    expect(announcement).toContain("auto-drafted from the release changelog");
+    expect(announcement).toContain("Drafted from the release changelog");
   });
 
   it("includes version link in announcement header", () => {
@@ -265,13 +296,13 @@ describe("formatAnnouncementBody", () => {
     };
     const announcement = formatAnnouncementBody(note);
 
-    expect(announcement).toContain("⚠️ Breaking Changes");
+    expect(announcement).toContain("## Breaking changes");
     expect(announcement).toContain("Removed deprecated endpoints");
-    expect(announcement).toContain("✨ New Features");
+    expect(announcement).toContain("## New features");
     expect(announcement).toContain("Added new API");
-    expect(announcement).toContain("🐛 Bug Fixes");
+    expect(announcement).toContain("## Bug fixes");
     expect(announcement).toContain("Fixed race condition");
-    expect(announcement).toContain("⚡ Performance");
+    expect(announcement).toContain("## Performance");
     expect(announcement).toContain("Optimized queries");
   });
 
@@ -328,5 +359,33 @@ describe("formatAnnouncementBody", () => {
     const announcement = formatAnnouncementBody(noteWithBreaking);
 
     expect(announcement).toContain("review these changes carefully");
+  });
+});
+
+describe("announcement safety", () => {
+  it("renders no emoji", () => {
+    const announcement = formatAnnouncementBody({
+      version: "v2.0.0",
+      date: "2026-01-01",
+      releaseUrl: "https://example.test/r",
+      body: "### Breaking Changes\n- a\n### Features\n- b\n### Bug Fixes\n- c\n### Performance\n- d",
+    });
+    expect(announcement).not.toMatch(/\p{Extended_Pictographic}/u);
+  });
+
+  it("passes release text to GitHub as GraphQL variables, never inside the query", async () => {
+    calls.length = 0;
+    const title = "Verixa 1.0.0 \"quoted\" $(whoami) 'single'";
+    const body = 'line """ with `backticks` and \\ backslash';
+
+    const url = await postAnnouncement("Kyvera-Labs/verixa", title, body);
+
+    expect(url).toBe("https://example.test/d/1");
+    const mutation = calls[1] ?? [];
+    expect(mutation).toContain(`title=${title}`);
+    expect(mutation).toContain(`body=${body}`);
+    const query = mutation.find((arg) => arg.startsWith("query=")) ?? "";
+    expect(query).toContain("$title: String!");
+    expect(query).not.toContain("quoted");
   });
 });

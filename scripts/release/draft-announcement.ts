@@ -1,7 +1,19 @@
-import { exec } from "child_process";
-import { promisify } from "util";
+/**
+ * Drafts a community release announcement from a GitHub Release's notes.
+ *
+ * The draft is written to a file (and printed) for a maintainer to review. It is posted to
+ * GitHub Discussions only when `POST_ANNOUNCEMENT=true`, which the workflow sets solely when a
+ * maintainer runs it by hand with `post: true`: a discussion has no draft state, so posting
+ * publishes it and notifies everyone watching the repository.
+ *
+ * Every `gh` call goes through `execFile` with an argument array, and the title and body are
+ * passed as GraphQL variables, so release text can never become shell or query syntax.
+ */
+import { execFile } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { promisify } from "node:util";
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 
 export interface ReleaseNote {
   version: string;
@@ -77,271 +89,164 @@ export function parseReleaseNoteSections(body: string): AnnouncementSections {
   return sections;
 }
 
-/**
- * Formats release announcement markdown for a GitHub Discussion.
- *
- * Uses tone appropriate to release type:
- * - Major releases: Celebrate the milestone
- * - Minor releases: Highlight new capabilities
- * - Patch releases: Concise bug fix summary
- *
- * Keeps automation context visible (references generated notes) so maintainers
- * know what was auto-drafted and what they need to review/add.
- */
+/** Renders the announcement markdown. Sections with no entries are left out. */
 export function formatAnnouncementBody(note: ReleaseNote): string {
   const sections = parseReleaseNoteSections(note.body);
-  const [major, minor, patch] = note.version.replace(/^v/, "").split(".").map(Number);
+  const version = note.version.replace(/^v/, "");
+  const [, minor, patch] = version.split(".").map(Number);
+  const kind =
+    patch === 0 && minor === 0
+      ? "Major release"
+      : patch === 0
+        ? "New features and improvements"
+        : "Bug fixes";
 
-  // Determine release type for messaging
-  const isMajor = patch === 0 && minor === 0;
-  const isMinor = patch === 0;
-
-  // Build announcement markdown
-  const lines: string[] = [];
-
-  // Header with appropriate framing
-  if (isMajor) {
-    lines.push(`# 🎉 Verixa ${note.version} – Major Release`);
-    lines.push("");
-    lines.push(
-      `We're excited to announce **Verixa ${note.version}**, a major milestone with significant new capabilities and improvements.`,
-    );
-  } else if (isMinor) {
-    lines.push(`# ✨ Verixa ${note.version} – New Features & Improvements`);
-    lines.push("");
-    lines.push(`**Verixa ${note.version}** introduces new features and improvements.`);
-  } else {
-    lines.push(`# 🔧 Verixa ${note.version} – Bug Fixes & Patches`);
-    lines.push("");
-    lines.push(`**Verixa ${note.version}** includes bug fixes and improvements.`);
-  }
-
-  lines.push("");
-  lines.push("---");
-  lines.push("");
-
-  // Add sections in priority order
-  if (sections.breakingChanges.length > 0) {
-    lines.push("## ⚠️ Breaking Changes");
-    lines.push("");
-    lines.push(
-      "_If you're upgrading, please review these changes carefully as they may require updates to your implementation._",
-    );
-    lines.push("");
-    for (const item of sections.breakingChanges) {
-      lines.push(`- ${item}`);
-    }
-    lines.push("");
-  }
-
-  if (sections.features.length > 0) {
-    lines.push("## ✨ New Features");
-    lines.push("");
-    for (const item of sections.features) {
-      lines.push(`- ${item}`);
-    }
-    lines.push("");
-  }
-
-  if (sections.bugFixes.length > 0) {
-    lines.push("## 🐛 Bug Fixes");
-    lines.push("");
-    for (const item of sections.bugFixes) {
-      lines.push(`- ${item}`);
-    }
-    lines.push("");
-  }
-
-  if (sections.performance.length > 0) {
-    lines.push("## ⚡ Performance");
-    lines.push("");
-    for (const item of sections.performance) {
-      lines.push(`- ${item}`);
-    }
-    lines.push("");
-  }
-
-  // Footer with links and context
-  lines.push("---");
-  lines.push("");
-  lines.push("## 📖 Learn More");
-  lines.push("");
-  lines.push(`- **[Full Release Notes](${note.releaseUrl})** – Complete changelog`);
+  const lines: string[] = [`# Verixa ${version}: ${kind}`, ""];
   lines.push(
-    "- [CONTRIBUTING.md](https://github.com/Kyvera-Labs/verixa/blob/main/CONTRIBUTING.md) – How to contribute",
-  );
-  lines.push("- [Project Repository](https://github.com/Kyvera-Labs/verixa)");
-  lines.push("");
-  lines.push("---");
-  lines.push("");
-  lines.push(
-    "_This announcement was auto-drafted from the release changelog. Please review and add any additional context before publishing._",
+    patch === 0 && minor === 0
+      ? `Verixa ${version} is a major release. Read the breaking changes before upgrading.`
+      : `Verixa ${version} is now available.`,
+    "",
+    "---",
+    "",
   );
 
+  const section = (title: string, items: string[], note?: string): void => {
+    if (items.length === 0) return;
+    lines.push(`## ${title}`, "");
+    if (note !== undefined) lines.push(note, "");
+    for (const item of items) lines.push(`- ${item}`);
+    lines.push("");
+  };
+  section(
+    "Breaking changes",
+    sections.breakingChanges,
+    "_If you are upgrading, review these changes carefully: they may require updates to your integration._",
+  );
+  section("New features", sections.features);
+  section("Bug fixes", sections.bugFixes);
+  section("Performance", sections.performance);
+
+  lines.push(
+    "---",
+    "",
+    "## Learn more",
+    "",
+    `- [Full release notes](${note.releaseUrl})`,
+    "- [Contributing guide](https://github.com/Kyvera-Labs/verixa/blob/main/CONTRIBUTING.md)",
+    "- [Repository](https://github.com/Kyvera-Labs/verixa)",
+    "",
+    "_Drafted from the release changelog. Review and add context before publishing._",
+  );
   return lines.join("\n");
 }
 
-/**
- * Creates a draft GitHub Discussion for a release announcement.
- *
- * Uses the GitHub GraphQL API to create a draft discussion in the "Announcements" category.
- * Draft status ensures publishing remains a deliberate human action, not automated.
- *
- * Returns the discussion URL for maintainer review.
- */
-export async function createDraftAnnouncement(note: ReleaseNote): Promise<string> {
-  const body = formatAnnouncementBody(note);
-  const title = `${note.version} Release`;
+async function gh(args: readonly string[]): Promise<string> {
+  const { stdout } = await execFileAsync("gh", args, { maxBuffer: 10 * 1024 * 1024 });
+  return stdout;
+}
 
-  // Use GitHub CLI to create the discussion via GraphQL API.
-  // The discussion body is passed safely as a variable to prevent injection.
-  const query = `
-    mutation CreateDiscussion($title: String!, $body: String!, $category: ID!) {
-      createDiscussion(input: {
-        title: $title,
-        body: $body,
-        categoryId: $category
-      }) {
-        discussion {
-          id
-          url
-          number
-          title
-          createdAt
-        }
-      }
-    }
-  `;
+/** Looks a release up by tag. */
+export async function fetchRelease(repo: string, tag: string): Promise<ReleaseNote> {
+  const release = JSON.parse(
+    await gh(["release", "view", tag, "--repo", repo, "--json", "body,publishedAt,url"]),
+  ) as { body?: string; publishedAt?: string; url: string };
+  return {
+    version: tag,
+    date: release.publishedAt ?? new Date().toISOString(),
+    releaseUrl: release.url,
+    body: release.body ?? "",
+  };
+}
 
-  // The "Announcements" category ID needs to be queried first from the repository's discussion categories.
-  // We use a two-step approach: first find the Announcements category, then create the discussion.
-
-  try {
-    // Step 1: Query for the repository discussion categories and find "Announcements"
-    const categoriesQuery = `
-      query {
-        repository(owner: "Kyvera-Labs", name: "verixa") {
-          discussionCategories(first: 10) {
-            nodes {
-              id
-              name
-              isAnswerable
-            }
-          }
-        }
-      }
-    `;
-
-    const { stdout: categoriesOutput } = await execAsync(
-      `gh api graphql -f query='${categoriesQuery.replace(/'/g, "'\\''")}'`,
-    );
-    const categoriesData = JSON.parse(categoriesOutput);
-
-    // Find the Announcements category
-    const announcementsCategory =
-      categoriesData?.data?.repository?.discussionCategories?.nodes?.find(
-        (cat: { name: string }) => cat.name.toLowerCase() === "announcements",
-      );
-
-    if (!announcementsCategory) {
-      throw new Error(
-        "Announcements category not found in repository. Please ensure it exists in the repository settings.",
-      );
-    }
-
-    // Step 2: Create the discussion in the Announcements category
-    const createQuery = `
-      mutation {
-        createDiscussion(input: {
-          title: "${title.replace(/"/g, '\\"')}"
-          body: """${body.replace(/"/g, '\\"').replace(/\n/g, "\\n")}"""
-          categoryId: "${announcementsCategory.id}"
-        }) {
-          discussion {
-            id
-            url
-            number
-            title
-            createdAt
-          }
-        }
-      }
-    `;
-
-    const { stdout: discussionOutput } = await execAsync(
-      `gh api graphql -f query='${createQuery.replace(/'/g, "'\\''")}'`,
-    );
-    const discussionData = JSON.parse(discussionOutput);
-
-    if (discussionData?.errors) {
-      throw new Error(`GitHub API error: ${JSON.stringify(discussionData.errors)}`);
-    }
-
-    const discussionUrl =
-      discussionData?.data?.createDiscussion?.discussion?.url ||
-      `https://github.com/Kyvera-Labs/verixa/discussions/${discussionData?.data?.createDiscussion?.discussion?.number}`;
-
-    return discussionUrl;
-  } catch (error) {
-    throw new Error(
-      `Failed to create draft announcement discussion: ${error instanceof Error ? error.message : String(error)}`,
-    );
+const CATEGORY_QUERY = `query($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+    id
+    discussionCategories(first: 25) { nodes { id name } }
   }
+}`;
+
+const CREATE_DISCUSSION = `mutation($repositoryId: ID!, $categoryId: ID!, $title: String!, $body: String!) {
+  createDiscussion(input: { repositoryId: $repositoryId, categoryId: $categoryId, title: $title, body: $body }) {
+    discussion { url }
+  }
+}`;
+
+/** Publishes the announcement in the Announcements category and returns its URL. */
+export async function postAnnouncement(repo: string, title: string, body: string): Promise<string> {
+  const [owner, name] = repo.split("/");
+  if (owner === undefined || name === undefined) throw new Error(`Invalid repository "${repo}"`);
+
+  const lookup = JSON.parse(
+    await gh([
+      "api",
+      "graphql",
+      "-f",
+      `query=${CATEGORY_QUERY}`,
+      "-f",
+      `owner=${owner}`,
+      "-f",
+      `name=${name}`,
+    ]),
+  ) as {
+    data: {
+      repository: { id: string; discussionCategories: { nodes: { id: string; name: string }[] } };
+    };
+  };
+  const category = lookup.data.repository.discussionCategories.nodes.find(
+    (node) => node.name.toLowerCase() === "announcements",
+  );
+  if (category === undefined) {
+    throw new Error('The repository has no "Announcements" discussion category.');
+  }
+
+  const created = JSON.parse(
+    await gh([
+      "api",
+      "graphql",
+      "-f",
+      `query=${CREATE_DISCUSSION}`,
+      "-f",
+      `repositoryId=${lookup.data.repository.id}`,
+      "-f",
+      `categoryId=${category.id}`,
+      "-f",
+      `title=${title}`,
+      "-f",
+      `body=${body}`,
+    ]),
+  ) as { data: { createDiscussion: { discussion: { url: string } } } };
+  return created.data.createDiscussion.discussion.url;
 }
 
 /**
- * Main entry point for the release announcement script.
- * Fetches release notes from GitHub API and creates a draft announcement.
+ * Reads `RELEASE_TAG`, `GITHUB_REPOSITORY`, `ANNOUNCEMENT_FILE` and `POST_ANNOUNCEMENT` from the
+ * environment. Without `POST_ANNOUNCEMENT=true` nothing is published.
  */
 export async function main(): Promise<void> {
-  const tag = process.env.GITHUB_TAG_REF || process.argv[2];
-  const repo = process.env.GITHUB_REPOSITORY || "Kyvera-Labs/verixa";
-
-  if (!tag) {
-    throw new Error("Tag name required: pass as GITHUB_TAG_REF env var or first argument");
+  const tag = process.env["RELEASE_TAG"] ?? process.argv[2];
+  if (tag === undefined || tag === "") {
+    throw new Error("Pass the release tag as RELEASE_TAG or the first argument.");
   }
+  const repo = process.env["GITHUB_REPOSITORY"] ?? "Kyvera-Labs/verixa";
+  const release = await fetchRelease(repo, tag.startsWith("v") ? tag : `v${tag}`);
+  const body = formatAnnouncementBody(release);
+  const title = `Verixa ${release.version.replace(/^v/, "")} released`;
 
-  // Normalize tag format
-  const normalizedTag = tag.startsWith("v") ? tag : `v${tag}`;
+  const file = process.env["ANNOUNCEMENT_FILE"];
+  if (file !== undefined && file !== "") writeFileSync(file, `${body}\n`);
+  process.stdout.write(`${body}\n`);
 
-  console.log(`📝 Fetching release ${normalizedTag} from ${repo}...`);
-
-  // Query the GitHub Release to get its body and metadata
-  try {
-    const { stdout } = await execAsync(
-      `gh release view ${normalizedTag} --repo ${repo} --json body,publishedAt,url --jq '.'`,
-    );
-    const releaseData = JSON.parse(stdout);
-
-    const note: ReleaseNote = {
-      version: normalizedTag,
-      date: releaseData.publishedAt || new Date().toISOString(),
-      releaseUrl: releaseData.url,
-      body: releaseData.body || "",
-    };
-
-    console.log(`✍️ Creating draft announcement...`);
-    const discussionUrl = await createDraftAnnouncement(note);
-
-    console.log(`✅ Draft announcement created: ${discussionUrl}`);
-    console.log(`📌 Review and publish at the link above when ready.`);
-
-    // Set GitHub Actions output for downstream use
-    if (process.env.GITHUB_OUTPUT) {
-      const fs = await import("fs");
-      fs.appendFileSync(process.env.GITHUB_OUTPUT, `discussion_url=${discussionUrl}\n`);
-      console.log(`\nOutput set for workflow: discussion_url=${discussionUrl}`);
-    }
-  } catch (error) {
-    console.error("❌ Error:", error instanceof Error ? error.message : String(error));
-    process.exit(1);
+  if (process.env["POST_ANNOUNCEMENT"] === "true") {
+    const url = await postAnnouncement(repo, title, body);
+    process.stdout.write(`\nPosted: ${url}\n`);
   }
 }
 
-// Run if executed directly (not imported as module)
-if (import.meta.url === `file://${process.argv[1]}`) {
-  main().catch((err) => {
-    console.error(err);
+// Matched by file name rather than `import.meta`: `scripts/` compiles as CommonJS for the tests.
+if (/draft-announcement\.[cm]?[jt]s$/.test(process.argv[1] ?? "")) {
+  main().catch((error: unknown) => {
+    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
     process.exit(1);
   });
 }
