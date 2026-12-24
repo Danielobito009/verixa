@@ -5,6 +5,10 @@ Verixa takes contributions through GitHub issues, many of them as part of
 repository to opening a passing pull request, explains the monorepo and bounded
 context layout, and highlights the conventions every PR must satisfy.
 
+Everyone taking part in the project follows the
+[Code of Conduct](CODE_OF_CONDUCT.md). Report conduct problems as it describes,
+and security vulnerabilities as described in [SECURITY.md](SECURITY.md).
+
 ---
 
 ## 1. Monorepo Layout & Bounded-Context Shape
